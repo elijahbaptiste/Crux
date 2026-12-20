@@ -1,0 +1,318 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace CruxDesk;
+
+public enum Kind { Text, Int, Number, Bool, Choice, File, Folder }
+
+// One row per setting. It drives the settings page, the command line, the environment and the profiles.
+// Flag: command-line option. Env: environment variable. Neither: the app handles it itself.
+// A Bool env var is only ever set (to 1) or left out: several engine variables are read by presence, so "0" would turn them on.
+public record Setting(string Key, string Group, string Label, Kind Kind, string Default, string Help, string Status = "",
+    string Flag = null, string Env = null, string[] Choices = null, string Pattern = null);
+
+public static class Settings
+{
+    const string Proven = "Proven", Untested = "Untested", Off = "Leave off";
+    static readonly string[] KvTypes = { "", "f16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "f32", "bf16" };
+    const string Tile = @"^\d+(,\d+){10}$";
+
+    public static readonly Setting[] All =
+    {
+        // ---- Model and memory
+        new("model", "Model and memory", "Model file (GGUF)", Kind.File, "", "The model to load. For split models pick part 1.", Flag: "-m"),
+        new("engineDir", "Model and memory", "Engine folder", Kind.Folder, "", "Folder with llama-server.exe. Empty uses the bundled engine. If loading stalls with an engine in a new folder, antivirus is a likely cause: add an exclusion for the folder."),
+        new("ctx", "Model and memory", "Context size (tokens)", Kind.Int, "32768", "How much the model can see at once. Bigger needs more memory.", Proven, "-c"),
+        new("batch", "Model and memory", "Logical batch size (-b)", Kind.Int, "1024", "Prompt tokens handed to the engine at once.", Proven, "-b"),
+        new("ubatch", "Model and memory", "Physical batch size (-ub)", Kind.Int, "1024", "Tokens per GPU pass. 2048 prefills faster but runs out of memory at 96K and is slow on the second long request with hot switch.", Proven, "-ub"),
+        new("ngl", "Model and memory", "Layers on the GPU", Kind.Int, "99", "99 means all of them.", Proven, "-ngl"),
+        new("ncmoe", "Model and memory", "Expert layers kept in RAM", Kind.Int, "34", "MoE expert weights of the first N layers stay in system memory.", Proven, "-ncmoe"),
+        new("overrideTensor", "Model and memory", "Tensor placement override", Kind.Text, "per_layer_token_embd=CPU", "pattern=buffer pairs. Empty for none.", Proven, "-ot"),
+        new("loadMode", "Model and memory", "Load mode", Kind.Choice, "none", "none avoided the worst RAM dips while loading. mlock locks the model in RAM.", Proven, "-lm", Choices: new[] { "", "auto", "none", "mmap", "mlock", "mmap+mlock", "dio" }),
+        new("fit", "Model and memory", "Auto-fit to GPU memory", Kind.Choice, "off", "Lets the engine change unset options to fit.", Proven, "--fit", Choices: new[] { "off", "on" }),
+        new("cacheRam", "Model and memory", "Prompt cache in RAM (MiB)", Kind.Int, "0", "The engine default is 8192 MiB of RAM, too much for this PC. 0 turns it off.", Proven, "--cache-ram"),
+        new("ctk", "Model and memory", "KV cache type (K)", Kind.Choice, "q8_0", "Smaller types save GPU memory.", Proven, "-ctk", Choices: KvTypes),
+        new("ctv", "Model and memory", "KV cache type (V)", Kind.Choice, "q8_0", "", Proven, "-ctv", Choices: KvTypes),
+        new("flashAttn", "Model and memory", "Flash attention", Kind.Choice, "on", "", Proven, "-fa", Choices: new[] { "on", "off", "auto" }),
+        new("threads", "Model and memory", "CPU threads (generation)", Kind.Int, "8", "", Proven, "-t"),
+        new("threadsBatch", "Model and memory", "CPU threads (prefill)", Kind.Int, "12", "", Proven, "-tb"),
+        new("parallel", "Model and memory", "Requests at once", Kind.Int, "1", "Above 1 lets other API programs be served together. They share the context, use more memory, and chat snapshots are off.", Untested, "-np"),
+        new("powerMode", "Model and memory", "Power mode", Kind.Choice, "balanced", "Applies at the next model load. quiet: lowest priority and half the CPU threads, so the PC stays usable and runs cooler. max: normal priority. Graphics card clocks and fans are not changed.", Choices: new[] { "quiet", "balanced", "max" }),
+        new("contextShift", "Model and memory", "Disable context shift", Kind.Bool, "true", "Stops the engine silently dropping old text.", Proven, "--no-context-shift"),
+
+        // ---- Expert cache
+        new("moeCache", "Expert cache", "Expert cache size (MiB)", Kind.Int, "1536", "GPU memory for experts that live in RAM. 1536 for 16-64K, 512 for 96K. 0 disables. The eviction rule (half-life of 128 tokens) is fixed in the engine.", Proven, "--moe-cache-mib"),
+        new("noHotSwitch", "Expert cache", "Disable hot switch", Kind.Bool, "false", "Hot switch lends the compute buffer to the cache during decoding. It is on unless disabled here.", Env: "CRUXVK_NO_BORROW"),
+        new("cpuShare", "Expert cache", "CPU share of cache misses (0-1)", Kind.Number, "", "Policy: the CPU computes this share of misses instead of uploading them.", Untested, "--moe-cache-cpu-share"),
+        new("missCpuMax", "Expert cache", "CPU-computed misses per layer (cap)", Kind.Int, "", "Policy. Slower than 0 at every value tried.", Off, "--moe-miss-cpu-max"),
+        new("directIo", "Expert cache", "Read experts with direct I/O", Kind.Choice, "", "Empty lets the engine decide from free RAM. 1 forces on, 0 off.", Env: "LLAMA_MOE_CACHE_DIRECT_IO", Choices: new[] { "", "0", "1" }),
+        new("inGraph", "Expert cache", "In-graph lookup for small batches", Kind.Choice, "", "0 keeps the lookup on the CPU for every batch.", Env: "LLAMA_MOE_CACHE_IN_GRAPH", Choices: new[] { "", "0", "1" }),
+        new("vkLookup", "Expert cache", "Vulkan expert lookup", Kind.Bool, "false", "Looks up and fills the cache on the GPU. Kernel tests pass; never run with a model.", Untested, "--moe-cache-vk-lookup"),
+        new("vkPinned", "Expert cache", "Pinned expert memory", Kind.Bool, "false", "Needs the Vulkan lookup. Locks experts in memory and needs at least 11 GiB free RAM.", Untested, "--moe-cache-vk-pinned"),
+        new("cacheStats", "Expert cache", "Show expert cache hit rate", Kind.Bool, "false", "Makes the engine log hits and misses for each layer so the app can total them. The speed cost has not been measured.", Env: "CRUXVK_MOE_TRACE"),
+
+        // ---- Vulkan and kernels
+        new("rmKq", "Vulkan and kernels", "K-quant matvec rows per workgroup (GGML_VK_RM_KQ)", Kind.Int, "2", "2 gave about +3% decode.", Proven, Env: "GGML_VK_RM_KQ"),
+        new("faVega", "Vulkan and kernels", "Vega attention kernel", Kind.Bool, "false", "3 to 4 times faster on its own in kernel tests. Effect on a real prompt is not measured.", Untested, Env: "CRUXVK_FA_VEGA"),
+        new("uploadBatch", "Vulkan and kernels", "Batched uploads", Kind.Bool, "false", "Batches expert uploads from unpinned memory instead of waiting on each one.", Untested, Env: "CRUXVK_UPLOAD_BATCH"),
+        new("transferQueue", "Vulkan and kernels", "Use the transfer queue", Kind.Bool, "false", "Sends asynchronous copies on the GPU's transfer queue.", Untested, Env: "GGML_VK_ASYNC_USE_TRANSFER_QUEUE"),
+        new("mvPacked", "Vulkan and kernels", "Packed fp16 q6_K matvec", Kind.Bool, "false", "No faster in sweeps.", Off, Env: "CRUXVK_MV_PACKED"),
+        new("noTune", "Vulkan and kernels", "Disable CruxVK Vega matmul tiles", Kind.Bool, "false", "For A/B comparisons only.", Env: "GGML_VK_NO_TUNE"),
+        new("submitStats", "Vulkan and kernels", "Log submit statistics", Kind.Bool, "false", "Diagnostic.", Env: "CRUXVK_SUBMIT_STATS"),
+
+        new("faMaskOpt", "Vulkan and kernels", "Force attention mask optimisation", Kind.Bool, "false", "Skips masked blocks on GCN.", Env: "GGML_VK_FA_MASK_OPT"),
+        new("faSparseOff", "Vulkan and kernels", "Disable sparse attention", Kind.Bool, "false", "For A/B comparisons.", Env: "GGML_VK_FA_SPARSE_DISABLE"),
+        new("faFoldOff", "Vulkan and kernels", "Disable attention query folding", Kind.Bool, "false", "For A/B comparisons.", Env: "GGML_VK_FA_QTOK_FOLD_DISABLE"),
+        new("forceLarge", "Vulkan and kernels", "Force large matmul tiles", Kind.Bool, "false", "For A/B comparisons on GCN.", Env: "GGML_VK_FORCE_L"),
+        new("rowsOff", "Vulkan and kernels", "Disable KV row picking", Kind.Bool, "false", "Attention reads the whole cache range.", Env: "LLAMA_KV_ROWS_DISABLE"),
+        new("rowsGroup", "Vulkan and kernels", "KV row group size", Kind.Int, "", "Empty is the engine default.", Env: "LLAMA_KV_ROWS_GROUP"),
+        new("shareBuffers", "Vulkan and kernels", "Share compute buffers", Kind.Choice, "", "0 gives the draft context its own buffer.", Env: "LLAMA_SHARE_COMPUTE_BUFFERS", Choices: new[] { "", "0", "1" }),
+        new("rowListLog", "Vulkan and kernels", "Log attention row lists", Kind.Bool, "false", "Diagnostic.", Env: "CRUXVK_FA_ROWLIST_LOG"),
+        new("expertTrace", "Vulkan and kernels", "Expert trace file", Kind.Text, "", "Profiling: writes which experts were used.", Env: "LLAMA_EXPERT_TRACE_FILE"),
+        new("kvDump", "Vulkan and kernels", "KV dump folder", Kind.Folder, "", "Profiling: writes the KV cache to disk.", Env: "LLAMA_KV_DUMP_DIR"),
+        new("kvDumpMax", "Vulkan and kernels", "KV dump limit", Kind.Int, "", "", Env: "LLAMA_KV_DUMP_MAX"),
+
+        // ---- Workgroup overrides
+        new("mvWg", "Workgroup overrides", "Matvec workgroup (GGML_VK_MV_WG)", Kind.Choice, "", "q5_K/q6_K: 0 subgroup size, 1 large. Empty is the default.", Off, Env: "GGML_VK_MV_WG", Choices: new[] { "", "0", "1" }),
+        new("mvMult", "Workgroup overrides", "Matvec subgroup multiplier (GGML_VK_MV_MULT)", Kind.Int, "", "Default 4.", Env: "GGML_VK_MV_MULT"),
+        new("faTune", "Workgroup overrides", "Attention tiles (GGML_VK_FA_TUNE)", Kind.Text, "", "7 numbers: row_split,block_rows,block_cols,workgroup_size,d_split,shmem_staging,limit_occupancy. Best found: 4,16,64,256,8,0,0 (+10%).", Env: "GGML_VK_FA_TUNE", Pattern: @"^\d+(,\d+){6}$"),
+        new("mmqS", "Workgroup overrides", "Matmul tiles, small (GGML_VK_MMQ_S)", Kind.Text, "", "11 numbers: BS,BM,BN,BK,WM,WN,WMITER,TM,TN,TK,WARP.", Env: "GGML_VK_MMQ_S", Pattern: Tile),
+        new("mmqM", "Workgroup overrides", "Matmul tiles, medium (GGML_VK_MMQ_M)", Kind.Text, "", "", Env: "GGML_VK_MMQ_M", Pattern: Tile),
+        new("mmqL", "Workgroup overrides", "Matmul tiles, large (GGML_VK_MMQ_L)", Kind.Text, "", "", Env: "GGML_VK_MMQ_L", Pattern: Tile),
+        new("mmqidS", "Workgroup overrides", "Expert matmul tiles, small (GGML_VK_MMQID_S)", Kind.Text, "", "", Env: "GGML_VK_MMQID_S", Pattern: Tile),
+        new("mmqidM", "Workgroup overrides", "Expert matmul tiles, medium (GGML_VK_MMQID_M)", Kind.Text, "", "", Env: "GGML_VK_MMQID_M", Pattern: Tile),
+        new("mmqidL", "Workgroup overrides", "Expert matmul tiles, large (GGML_VK_MMQID_L)", Kind.Text, "", "", Env: "GGML_VK_MMQID_L", Pattern: Tile),
+
+        new("mmqkS", "Workgroup overrides", "Integer-dot tiles, small (GGML_VK_MMQK_S)", Kind.Text, "", "Same 11 numbers.", Env: "GGML_VK_MMQK_S", Pattern: Tile),
+        new("mmqkM", "Workgroup overrides", "Integer-dot tiles, medium (GGML_VK_MMQK_M)", Kind.Text, "", "", Env: "GGML_VK_MMQK_M", Pattern: Tile),
+        new("mmqkL", "Workgroup overrides", "Integer-dot tiles, large (GGML_VK_MMQK_L)", Kind.Text, "", "", Env: "GGML_VK_MMQK_L", Pattern: Tile),
+        new("mmqidkS", "Workgroup overrides", "Expert integer-dot tiles, small (GGML_VK_MMQIDK_S)", Kind.Text, "", "", Env: "GGML_VK_MMQIDK_S", Pattern: Tile),
+        new("mmqidkM", "Workgroup overrides", "Expert integer-dot tiles, medium (GGML_VK_MMQIDK_M)", Kind.Text, "", "", Env: "GGML_VK_MMQIDK_M", Pattern: Tile),
+        new("mmqidkL", "Workgroup overrides", "Expert integer-dot tiles, large (GGML_VK_MMQIDK_L)", Kind.Text, "", "", Env: "GGML_VK_MMQIDK_L", Pattern: Tile),
+        new("mmS", "Workgroup overrides", "Float matmul tiles, small (GGML_VK_MM_S)", Kind.Text, "", "", Env: "GGML_VK_MM_S", Pattern: Tile),
+        new("mmM", "Workgroup overrides", "Float matmul tiles, medium (GGML_VK_MM_M)", Kind.Text, "", "", Env: "GGML_VK_MM_M", Pattern: Tile),
+        new("mmL", "Workgroup overrides", "Float matmul tiles, large (GGML_VK_MM_L)", Kind.Text, "", "", Env: "GGML_VK_MM_L", Pattern: Tile),
+
+        // ---- Speculative decoding
+        new("specType", "Speculative decoding", "Type", Kind.Choice, "none", "draft-mtp with 1 draft token gave about +16% at 32K and 64K.", Proven, "--spec-type", Choices: new[] { "none", "draft-mtp", "draft-simple", "ngram-simple", "ngram-map-k", "ngram-map-k4v", "ngram-mod", "ngram-cache" }),
+        new("draftModel", "Speculative decoding", "Draft model file", Kind.File, "", "Leave empty if the draft head is inside the main model.", Flag: "-md"),
+        new("draftNgl", "Speculative decoding", "Draft layers on the GPU", Kind.Int, "", "", Flag: "-ngld"),
+        new("draftMax", "Speculative decoding", "Max draft tokens", Kind.Int, "", "Use 1 with draft-mtp.", Proven, "--spec-draft-n-max"),
+        new("draftMin", "Speculative decoding", "Min draft tokens", Kind.Int, "", "", Flag: "--spec-draft-n-min"),
+        new("draftPMin", "Speculative decoding", "Min draft probability", Kind.Number, "", "", Flag: "--spec-draft-p-min"),
+        new("ctkd", "Speculative decoding", "Draft KV type (K)", Kind.Choice, "", "q8_0 is the cheaper draft context used in the best result.", Proven, "-ctkd", Choices: KvTypes),
+        new("ctvd", "Speculative decoding", "Draft KV type (V)", Kind.Choice, "", "", Proven, "-ctvd", Choices: KvTypes),
+        new("draftUbatch", "Speculative decoding", "Draft batch size", Kind.Int, "", "8 in the best result.", Proven, "--spec-draft-n-ubatch"),
+        new("followTarget", "Speculative decoding", "Draft follows target KV", Kind.Bool, "false", "No extra gain at 1 draft token.", Off, "--spec-draft-kv-follow-target"),
+        new("specAdaptive", "Speculative decoding", "Adaptive draft length", Kind.Bool, "false", "No extra gain at 1 draft token.", Off, "--spec-adaptive"),
+        new("breakeven", "Speculative decoding", "Adaptive: break-even acceptance", Kind.Number, "", "", Flag: "--spec-adaptive-breakeven"),
+        new("decay", "Speculative decoding", "Adaptive: decay", Kind.Number, "", "", Flag: "--spec-adaptive-decay"),
+        new("growHold", "Speculative decoding", "Adaptive: steps before growing", Kind.Int, "", "", Flag: "--spec-adaptive-grow-hold"),
+        new("offSteps", "Speculative decoding", "Adaptive: steps before turning off", Kind.Int, "", "", Flag: "--spec-adaptive-off-steps"),
+        new("probeEvery", "Speculative decoding", "Adaptive: tokens between probes", Kind.Int, "", "", Flag: "--spec-adaptive-probe-every"),
+        new("ngramN", "Speculative decoding", "ngram-simple lookup length", Kind.Int, "", "", Flag: "--spec-ngram-simple-size-n"),
+        new("ngramM", "Speculative decoding", "ngram-simple draft length", Kind.Int, "", "", Flag: "--spec-ngram-simple-size-m"),
+
+        // ---- Sampling and replies
+        new("backendSampling", "Sampling and replies", "Backend (GPU) sampling", Kind.Bool, "false", "Picks tokens on the GPU.", Untested, "--backend-sampling"),
+        new("temperature", "Sampling and replies", "Temperature", Kind.Number, "0.7", "Lower is more predictable."),
+        new("topP", "Sampling and replies", "Top P", Kind.Number, "0.9", ""),
+        new("topK", "Sampling and replies", "Top K", Kind.Int, "40", ""),
+        new("minP", "Sampling and replies", "Min P", Kind.Number, "0.05", ""),
+        new("repeatPenalty", "Sampling and replies", "Repeat penalty", Kind.Number, "1", ""),
+        new("dry", "Sampling and replies", "DRY repetition penalty strength", Kind.Number, "", "0 or empty is off."),
+        new("xtcProbability", "Sampling and replies", "XTC probability", Kind.Number, "", "0 or empty is off."),
+        new("xtcThreshold", "Sampling and replies", "XTC threshold", Kind.Number, "", ""),
+        new("mirostat", "Sampling and replies", "Mirostat", Kind.Choice, "", "Replaces top K and top P when on.", Choices: new[] { "", "1", "2" }),
+        new("jsonSchema", "Sampling and replies", "Force JSON matching this schema", Kind.Text, "", "A JSON schema. Replies are constrained to it."),
+        new("grammar", "Sampling and replies", "Grammar (GBNF)", Kind.Text, "", "Constrains replies. Do not use with a JSON schema."),
+        new("chatTemplate", "Sampling and replies", "Chat template file", Kind.File, "", "A .jinja file. Empty uses the model's own.", Flag: "--chat-template-file"),
+        new("seed", "Sampling and replies", "Seed", Kind.Int, "", "Empty is random."),
+        new("maxTokens", "Sampling and replies", "Longest reply (tokens)", Kind.Int, "", "Empty uses whatever context is left."),
+        new("thinking", "Sampling and replies", "Let the model think first", Kind.Bool, "false", "Shows reasoning, and replies take longer."),
+        new("system", "Sampling and replies", "Instructions for the AI", Kind.Text, "", "Optional system prompt."),
+
+        // ---- Prompts, snapshots, prefill
+        new("compress", "Prompts and snapshots", "Compress attached documents", Kind.Bool, "false", "Removes repeated lines and padding before sending. Saves 68% on repetitive prose and 0-5% on normal text. It damages code and JSON. Answer quality not checked.", Untested),
+        new("summarize", "Prompts and snapshots", "Summarize old messages in long chats", Kind.Bool, "false", "Near the context limit, older turns are replaced by a summary in what the model reads. The chat on screen keeps everything. Details can be lost."),
+        new("chatSnapshot", "Prompts and snapshots", "Snapshot each chat", Kind.Bool, "false", "Saves the model state after each reply, so reopening a chat after a restart does not reprocess it."),
+        new("chunk", "Prompts and snapshots", "Document checkpoints every N tokens", Kind.Int, "0", "8192 was tested. Saves checkpoints while reading a document so an edited or similar one resumes partway. 0 is off."),
+        new("snapshotDir", "Prompts and snapshots", "Snapshot folder", Kind.Folder, "", "Empty uses data\\slots in the app folder."),
+        new("snapshotGiB", "Prompts and snapshots", "Snapshot disk budget (GiB)", Kind.Number, "6", "Oldest snapshots are deleted beyond this."),
+        new("cacheReuse", "Prompts and snapshots", "Reuse cache by shifting (min tokens)", Kind.Int, "", "Not useful for hybrid models.", Flag: "--cache-reuse"),
+        new("prefillExperts", "Prompts and snapshots", "Fewer experts while prefilling", Kind.Int, "", "6-17% faster, but it lost facts in tests.", Off, "--prefill-n-expert-used"),
+        new("prefillExpertsOver", "Prompts and snapshots", "Fewer experts: only above N tokens per batch", Kind.Int, "", "Default 64.", Off, "--prefill-n-expert-threshold"),
+        new("prefillWindowOver", "Prompts and snapshots", "Window: only above N tokens per batch", Kind.Int, "", "Default 64.", Off, "--prefill-attn-threshold"),
+        new("prefillWindow", "Prompts and snapshots", "Attention window while prefilling", Kind.Int, "", "No real speed-up yet.", Off, "--prefill-attn-window"),
+        new("prefillGlobal", "Prompts and snapshots", "Window: keep first N positions", Kind.Int, "", "", Off, "--prefill-attn-global"),
+        new("prefillStride", "Prompts and snapshots", "Window: keep every K-th position", Kind.Int, "", "", Off, "--prefill-attn-stride"),
+
+        // ---- Documents, images, tools
+        new("searchFolder", "Documents, images and tools", "Folder to search with each question", Kind.Folder, "", "The best matching passages are attached to your message. Keyword matching, not meaning. Empty is off."),
+        new("searchTop", "Documents, images and tools", "Passages to attach", Kind.Int, "5", "About 400 tokens each."),
+        new("mmproj", "Documents, images and tools", "Image support file (mmproj GGUF)", Kind.File, "", "Lets a vision model read PNG and JPG files. It needs extra memory and is untested on this PC.", Untested, "--mmproj"),
+        new("tools", "Documents, images and tools", "Let the model use tools", Kind.Bool, "false", "It can list, read and search files in the folder below. Writing a file or running a command always asks first."),
+        new("toolsFolder", "Documents, images and tools", "Folder the tools may use", Kind.Folder, "", "One folder, not a whole drive."),
+
+        // ---- Safety
+        new("minFreeStart", "Safety", "Free RAM needed to start loading (GiB)", Kind.Number, "6", "Loading is refused below this."),
+        new("killLoad", "Safety", "Stop the engine below this free RAM while loading (GiB)", Kind.Number, "1", "Cannot go below 1."),
+        new("killRun", "Safety", "Stop the engine below this free RAM after loading (GiB)", Kind.Number, "2", "Cannot go below 2."),
+        new("maxVramIdle", "Safety", "GPU memory allowed in use before loading (GiB)", Kind.Number, "1", "Other programs holding GPU memory can push the model into system RAM."),
+        new("maxVram", "Safety", "Stop the engine above this GPU memory (GiB)", Kind.Number, "7.6", "The card has 8."),
+        new("allowBigCtx", "Safety", "Allow context above 96K", Kind.Bool, "false", "96K is the test-runner cap."),
+
+        // ---- Server and extras
+        new("port", "Server and extras", "Port", Kind.Int, "8177", "Local only. Kept apart from your other servers and test scripts."),
+        new("apiKey", "Server and extras", "API key", Kind.Text, "", "Other programs must send this key to use the engine. Empty means any program on this PC can.", Flag: "--api-key"),
+        new("apiCors", "Server and extras", "Websites allowed to call the API", Kind.Text, "localhost", "localhost stops web pages you visit from using your model. The engine's own default allows every site.", Flag: "--cors-origins"),
+        new("apiLan", "Server and extras", "Allow other devices on your network", Kind.Bool, "false", "Needs an API key of at least 8 characters. Traffic is not encrypted, so only use it on a network you trust. Windows may ask to allow it through the firewall."),
+        new("extraArgs", "Server and extras", "Extra engine options", Kind.Text, "", "Anything else from llama-server --help, for example: --poll 0 --prio -1. Put quotes around values with spaces."),
+        new("extraEnv", "Server and extras", "Extra environment variables", Kind.Text, "", "NAME=value pairs separated by semicolons."),
+    };
+
+    public static readonly (string Name, string Text)[] Prompts =
+    {
+        ("No instructions", ""),
+        ("Short answers", "Answer briefly and directly. Use as few words as possible."),
+        ("Friendly teacher", "Explain things step by step in simple words, like a patient teacher. Use everyday examples."),
+        ("Coding helper", "You are a careful programming assistant. Give working code in code blocks and explain it briefly."),
+        ("Storyteller", "You are a creative storyteller. Write vivid, imaginative prose."),
+    };
+
+    public static Dictionary<string, string> Defaults() => All.ToDictionary(s => s.Key, s => s.Default);
+
+    // Tiers from the recommended table in runtime\FINAL.md.
+    public static readonly (string Name, Dictionary<string, string> Values)[] BuiltIn = Build();
+    static (string, Dictionary<string, string>)[] Build()
+    {
+        Dictionary<string, string> P(int ctx, int cache, bool spec)
+        {
+            var d = Defaults(); d["ctx"] = "" + ctx; d["moeCache"] = "" + cache;
+            if (spec) { d["specType"] = "draft-mtp"; d["draftMax"] = "1"; d["ctkd"] = d["ctvd"] = "q8_0"; d["draftUbatch"] = "8"; }
+            return d;
+        }
+        return new[]
+        {
+            ("32K balanced (proven)", P(32768, 1536, false)),
+            ("32K + speculation (proven)", P(32768, 1536, true)),
+            ("16K (estimate, untested)", P(16384, 1792, false)),
+            ("64K (spec run only)", P(65536, 1536, true)),
+            ("96K long documents (proven)", P(98304, 512, false)),
+        };
+    }
+
+    public static List<string> Validate(Dictionary<string, string> v)
+    {
+        var bad = new List<string>();
+        foreach (var key in new[] { "ctx", "batch", "ubatch", "ncmoe", "cacheRam", "port" })
+            if (v.GetValueOrDefault(key, "").Trim() == "") bad.Add($"{All.First(s => s.Key == key).Label}: cannot be empty, the engine's own default is unsafe on this PC.");
+        if (long.TryParse(v.GetValueOrDefault("ctx"), out var ctx) && ctx < 512) bad.Add("Context size must be at least 512 (0 would load the model's full native context).");
+        var reserved = Split(v.GetValueOrDefault("extraArgs", "")).Select(a => a.Split('=')[0]).Intersect(new[] { "-c", "--ctx-size", "-m", "--model", "--host", "--port", "-np", "--parallel", "-cram", "--cache-ram", "--api-key", "--cors-origins" }).ToList();
+        if (reserved.Count > 0) bad.Add($"Extra engine options cannot set {string.Join(", ", reserved)}: use the setting itself, so the safety checks can see it.");
+        foreach (var s in All)
+        {
+            var x = v.GetValueOrDefault(s.Key, s.Default).Trim();
+            if (x == "") continue;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (s.Kind == Kind.Int && !long.TryParse(x, out _)) bad.Add($"{s.Label}: \"{x}\" is not a whole number.");
+            if (s.Kind == Kind.Number && !double.TryParse(x, System.Globalization.NumberStyles.Float, inv, out _)) bad.Add($"{s.Label}: \"{x}\" is not a number (use a dot for decimals).");
+            if (s.Pattern != null && !Regex.IsMatch(x, s.Pattern)) bad.Add($"{s.Label}: wrong format. {s.Help}");
+        }
+        if (v.GetValueOrDefault("vkPinned") == "true" && v.GetValueOrDefault("vkLookup") != "true") bad.Add("Pinned expert memory needs the Vulkan expert lookup turned on.");
+        if (v.GetValueOrDefault("jsonSchema", "").Trim() is { Length: > 0 } schema)
+        {
+            try { if (System.Text.Json.Nodes.JsonNode.Parse(schema) is not System.Text.Json.Nodes.JsonObject) bad.Add("The JSON schema must be a JSON object."); }
+            catch (JsonException) { bad.Add("The JSON schema is not valid JSON."); }
+            if (v.GetValueOrDefault("grammar", "").Trim() != "") bad.Add("Use a JSON schema or a grammar, not both.");
+        }
+        if (v.GetValueOrDefault("parallel", "1") != "1")
+        {
+            if (!int.TryParse(v.GetValueOrDefault("parallel"), out var np) || np < 1 || np > 8) bad.Add("Requests at once must be 1 to 8.");
+            if (v.GetValueOrDefault("chatSnapshot") == "true" || v.GetValueOrDefault("chunk", "0") is not ("" or "0")) bad.Add("Snapshots need \"Requests at once\" set to 1.");
+        }
+        if (v.GetValueOrDefault("tools") == "true" && v.GetValueOrDefault("toolsFolder", "") == "") bad.Add("Pick the folder the tools may use.");
+        if (v.GetValueOrDefault("apiLan") == "true" && v.GetValueOrDefault("apiKey", "").Trim().Length < 8) bad.Add("Network access needs an API key of at least 8 characters.");
+        return bad;
+    }
+
+    public static (List<string> Args, Dictionary<string, string> Env) Command(Dictionary<string, string> v, string snapshotDir)
+    {
+        string Get(Setting s) => v.GetValueOrDefault(s.Key, s.Default).Trim();
+        var args = new List<string>(); var env = new Dictionary<string, string>();
+        foreach (var s in All)
+        {
+            var x = Get(s);
+            if (s.Kind == Kind.Bool)
+            {
+                if (x != "true") continue;
+                if (s.Flag != null) args.Add(s.Flag);
+                if (s.Env != null) env[s.Env] = "1";
+            }
+            else if (x != "")
+            {
+                if (s.Flag != null) { args.Add(s.Flag); args.Add(x); }
+                if (s.Env != null) env[s.Env] = x;
+            }
+        }
+        if (v.GetValueOrDefault("parallel", "1") is not ("" or "0" or "1")) args.Add("--kv-unified");
+        if (v.GetValueOrDefault("powerMode") == "quiet")
+            foreach (var flag in new[] { "-t", "-tb" })
+                if (args.IndexOf(flag) is var at and >= 0 && int.TryParse(args[at + 1], out var n)) args[at + 1] = "" + Math.Max(1, n / 2);
+        args.AddRange(new[] { "--reasoning", v.GetValueOrDefault("thinking") == "true" ? "on" : "off", "--host", v.GetValueOrDefault("apiLan") == "true" ? "0.0.0.0" : "127.0.0.1",
+            "--port", v.GetValueOrDefault("port", "8177"), "--timeout", "7200", "--jinja" });
+        if (v.GetValueOrDefault("chatSnapshot") == "true" || v.GetValueOrDefault("chunk", "0") is not ("" or "0"))
+            args.AddRange(new[] { "--slot-save-path", snapshotDir });
+        args.AddRange(Split(v.GetValueOrDefault("extraArgs", "")));
+        foreach (var pair in v.GetValueOrDefault("extraEnv", "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int i = pair.IndexOf('=');
+            if (i > 0) env[pair[..i].Trim()] = pair[(i + 1)..].Trim();
+        }
+        return (args, env);
+    }
+
+    public static IEnumerable<string> Split(string line) =>
+        Regex.Matches(line ?? "", "\"([^\"]*)\"|(\\S+)").Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value);
+}
+
+// JSON files in the app's data folder, written atomically.
+public static class Store
+{
+    public static T Load<T>(string path) where T : new()
+    {
+        if (!File.Exists(path)) return new T();
+        try { return JsonSerializer.Deserialize<T>(File.ReadAllText(path)) ?? new T(); }
+        catch { File.Copy(path, path + ".broken", true); return new T(); } // keep the unreadable file, never overwrite it silently
+    }
+    public static void Save<T>(string path, T value)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(value));
+        File.Move(path + ".tmp", path, true);
+    }
+}
+
+// Port of runtime\scripts\compress_prompt.py.
+public static class Compressor
+{
+    public static string Compress(string t)
+    {
+        t = Regex.Replace(t, "<!--.*?-->", "", RegexOptions.Singleline);
+        var output = new List<string>(); var seen = new HashSet<string>();
+        var lines = Regex.Split(t, "\r\n|\r|\n").ToList();
+        if (lines.Count > 0 && lines[^1] == "") lines.RemoveAt(lines.Count - 1);
+        foreach (var raw in lines)
+        {
+            var l = Regex.Replace(raw, "[ \t]+", " ").TrimEnd();
+            if (Regex.IsMatch(l, @"^\s*([-*_=]{3,})\s*$")) continue;
+            l = Regex.Replace(l, @"(\*\*|__)(.+?)\1", "$2");
+            if (output.Count > 0 && l == output[^1] && l != "") continue;
+            var k = l.Trim();
+            if (k.Length >= 40 && !seen.Add(k)) continue;
+            output.Add(l);
+        }
+        return Regex.Replace(string.Join("\n", output), "\n{3,}", "\n\n").Trim() + "\n";
+    }
+}
