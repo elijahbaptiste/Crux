@@ -27,6 +27,12 @@ static class SelfTest
             v["mmqS"] = "1,2,3"; v["ctx"] = "abc"; Check(Settings.Validate(v).Count == 2, "bad tile list and bad number are rejected");
             foreach (var (name, values) in Settings.BuiltIn) Check(Settings.Validate(values).Count == 0, "built-in profile is valid: " + name);
             Check(Settings.All.Select(s => s.Key).Distinct().Count() == Settings.All.Length, "setting keys are unique");
+            Check(Settings.All.All(s => s.Help != "" && Settings.Groups.Contains(s.Group)) && Settings.Typical.All(k => Settings.All.Any(s => s.Key == k)), "every setting has an explanation and a drop-down");
+            var rv = Settings.Defaults(); rv["stop"] = "END|###"; rv["logitBias"] = "12:-5, 7:1.5"; rv["samplers"] = "top_k; temperature"; rv["typicalP"] = "0.9"; rv["keep"] = "-1"; rv["ignoreEos"] = "true";
+            var rb = new System.Text.Json.Nodes.JsonObject(); Settings.Request(rv, rb);
+            Check(rb["stop"].AsArray().Count == 2 && rb["logit_bias"].ToJsonString() == "[[12,-5],[7,1.5]]" && rb["samplers"].AsArray().Count == 2 && (double)rb["typical_p"] == .9 && (long)rb["n_keep"] == -1 && (bool)rb["ignore_eos"] && (long)rb["top_k"] == 40, "reply settings reach the request");
+            rv["logitBias"] = "12=5";
+            Check(Settings.Validate(rv).Any(p => p.StartsWith("Token bias")), "an unreadable token bias is refused");
 
             foreach (var (key, value) in new[] { ("ctx", ""), ("ctx", "0"), ("cacheRam", ""), ("ncmoe", ""), ("extraArgs", "-c 200000") })
             {

@@ -9,7 +9,7 @@ CruxDesk has not yet been run with a real model and this engine build. Its check
 
 - **Chat:** markdown replies, edit, regenerate and branch. PDF, Office, text and image attachments, keyword folder search, and tools that ask before changing anything.
 - **Models:** find the GGUF files on your PC or download them from Hugging Face.
-- **Settings:** the engine's options and optimizations, saved as named profiles. Export and import share a profile; an imported one can only change speed and reply settings.
+- **Settings:** the engine's options and optimizations, saved as named profiles. Grouped in drop-downs, with niche options under Advanced. Export and import share a profile; an imported one can only change speed and reply settings.
 - **Safety:** RAM and video memory are checked before loading, and a watchdog stops the engine if memory runs low.
 - **Performance:** writing speed, memory use and pauses for each reply.
 - **Optimize:**

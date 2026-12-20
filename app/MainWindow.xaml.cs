@@ -53,6 +53,7 @@ public partial class MainWindow : Window
     readonly List<Attachment> pending = new();
     readonly Dictionary<string, TextBlock> stats = new();
     readonly DispatcherTimer tick = new() { Interval = TimeSpan.FromSeconds(1) };
+    DateTime lastUsed = DateTime.UtcNow;
     Chat chat;
     readonly Meter meter = new();
     readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
@@ -199,6 +200,9 @@ public partial class MainWindow : Window
         {
             UpdateMemory(); UpdateStatus();
             var m = Memory.Read(); meter.Add(new(m.FreeGiB, Math.Max(0, m.VramGiB), meter.Now));
+            // the Optimize window uses the engine itself, so it never counts as idle
+            if (busy != null || loading != null || engine.Status != Engine.State.Ready || OwnedWindows.OfType<OptimizeWindow>().Any()) lastUsed = DateTime.UtcNow;
+            else if (int.TryParse(values["unloadMinutes"], out var idle) && idle > 0 && DateTime.UtcNow - lastUsed > TimeSpan.FromMinutes(idle)) engine.Stop();
         };
         tick.Start();
         Closing += (_, _) => { loading?.Cancel(); busy?.Cancel(); engine.Stop(); SaveChats(); SavePrefs(); };
@@ -554,8 +558,7 @@ public partial class MainWindow : Window
             };
             if (v["jsonSchema"].Trim() != "") body["response_format"] = new JsonObject { ["type"] = "json_schema", ["json_schema"] = new JsonObject { ["name"] = "reply", ["schema"] = JsonNode.Parse(v["jsonSchema"]) } };
             if (v["grammar"].Trim() != "") body["grammar"] = v["grammar"];
-            foreach (var (key, api) in new[] { ("dry", "dry_multiplier"), ("xtcProbability", "xtc_probability"), ("xtcThreshold", "xtc_threshold"), ("mirostat", "mirostat"), ("temperature", "temperature"), ("topP", "top_p"), ("topK", "top_k"), ("minP", "min_p"), ("repeatPenalty", "repeat_penalty"), ("seed", "seed") })
-                if (double.TryParse(v[key], System.Globalization.CultureInfo.InvariantCulture, out var n)) body[api] = key is "topK" or "seed" or "mirostat" ? JsonValue.Create((long)n) : JsonValue.Create(n);
+            Settings.Request(v, body);
 
             status.Text = "Reading your message…";
             var drawn = DateTime.MinValue;
@@ -692,17 +695,20 @@ public partial class MainWindow : Window
     }
 
     readonly List<(Setting Setting, FrameworkElement Row, Action Fill)> rows = new();
-    readonly Dictionary<string, Expander> groups = new();
+    readonly Dictionary<string, Expander> groups = new(), advanced = new();
 
     void BuildSettings()
     {
-        foreach (var s in Settings.All)
+        Expander Drop(string title, bool open) => new() { Header = title, Content = new StackPanel(), IsExpanded = open, Margin = new Thickness(0, 4, 0, 4), HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var name in Settings.Groups)
         {
-            if (!groups.TryGetValue(s.Group, out var group))
-            {
-                group = new Expander { Header = s.Group, Content = new StackPanel(), IsExpanded = groups.Count == 0, Margin = new Thickness(0, 4, 0, 4), HorizontalAlignment = HorizontalAlignment.Stretch };
-                groups[s.Group] = group; SettingsList.Children.Add(group);
-            }
+            var group = Drop(name, groups.Count == 0);
+            groups[name] = group; SettingsList.Children.Add(group);
+        }
+        // typical settings first, so each Advanced drop-down ends up below them
+        foreach (var s in Settings.All.OrderByDescending(s => Settings.Typical.Contains(s.Key)))
+        {
+            var group = groups[s.Group];
             var row = new StackPanel { Margin = new Thickness(0, 6, 0, 10) };
             var badge = s.Status == "" ? "" : $"  ·  {s.Status}";
             Action fill;
@@ -749,7 +755,13 @@ public partial class MainWindow : Window
                 }
             }
             if (s.Help != "") row.Children.Add(Text(s.Help, s.Status == "Leave off" ? "AccentText" : "T3", 12));
-            ((StackPanel)group.Content).Children.Add(row);
+            var home = (StackPanel)group.Content;
+            if (!Settings.Typical.Contains(s.Key))
+            {
+                if (!advanced.TryGetValue(s.Group, out var more)) { advanced[s.Group] = more = Drop("Advanced", false); home.Children.Add(more); }
+                home = (StackPanel)more.Content;
+            }
+            home.Children.Add(row);
             rows.Add((s, row, fill));
         }
         FillSettings();
@@ -820,7 +832,7 @@ public partial class MainWindow : Window
             bool match = q == "" || new[] { s.Label, s.Help, s.Key, s.Group, s.Flag, s.Env, s.Status }.Any(x => x?.Contains(q, StringComparison.OrdinalIgnoreCase) == true);
             r.Row.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
         }
-        foreach (var g in groups.Values)
+        foreach (var g in advanced.Values.Concat(groups.Values)) // inner ones first: an outer one shows if anything inside does
         {
             bool any = ((StackPanel)g.Content).Children.Cast<FrameworkElement>().Any(c => c.Visibility == Visibility.Visible);
             g.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
@@ -907,13 +919,37 @@ public partial class MainWindow : Window
                 for (int i = 0; i < 300; i++) meter.Add(new(9 - i / 100.0, 6.8 + .3 * Math.Sin(i / 30.0), i % 90 < 45 ? 11 + Math.Sin(i / 7.0) : 0));
                 OpenPerformance.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             }
-            else ShowDrawer(true);
+            else if (Path.GetFileName(path).StartsWith("api")) OpenApi.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            else if (Path.GetFileName(path).StartsWith("log")) LogButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            else if (Path.GetFileName(path).StartsWith("command")) { ShowDrawer(true); ShowCommand.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }
+            else if (!Path.GetFileName(path).StartsWith("chat")) ShowDrawer(true);
             await Task.Delay(models ? 4000 : 1500);
             // optimize-3.png shows the fourth tab
             if (OwnedWindows.Count > 0 && OwnedWindows[0] is OptimizeWindow o && int.TryParse(System.Text.RegularExpressions.Regex.Match(Path.GetFileName(path), @"-(\d)").Groups[1].Value, out var tab)) { o.Show(tab); await Task.Delay(500); }
+            var number = System.Text.RegularExpressions.Regex.Match(Path.GetFileName(path), @"-(\d+)").Groups[1].Value;
+            if (models && number == "1" && OwnedWindows.Count > 0 && OwnedWindows[0].Content is Panel panel) { panel.Children.OfType<TabControl>().First().SelectedIndex = 1; await Task.Delay(500); }
             var root = (FrameworkElement)(OwnedWindows.Count > 0 ? OwnedWindows[0] : this).Content;
-            var bmp = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-            bmp.Render(root);
+            if (Path.GetFileName(path).StartsWith("drawer"))
+            {
+                for (int i = 0; i < Settings.Groups.Length; i++)
+                {
+                    var g = groups[Settings.Groups[i]];
+                    g.Visibility = i == int.Parse(number) ? Visibility.Visible : Visibility.Collapsed;
+                    g.IsExpanded = true; if (advanced.TryGetValue(Settings.Groups[i], out var more)) more.IsExpanded = true;
+                }
+                await Task.Delay(800);
+                root = SettingsList; // the whole list, including what would need scrolling
+            }
+            // painted onto the window's colour, since not every root has a background of its own
+            var size = new Rect(0, 0, root.ActualWidth, root.ActualHeight);
+            var picture = new DrawingVisual();
+            using (var draw = picture.RenderOpen())
+            {
+                draw.DrawRectangle((Brush)Application.Current.Resources["Bg"], null, size);
+                draw.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = size }, null, size);
+            }
+            var bmp = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(picture);
             var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(bmp));
             using (var f = File.Create(path)) png.Save(f);
             Close();
