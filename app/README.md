@@ -1,45 +1,91 @@
 # CruxDesk
 
-Desktop chat app for the CruxVK engine. C# and WPF: native Windows controls, no web view, no NuGet packages.
+A desktop app for running local models with the CruxVK engine, a Vulkan build of llama.cpp aimed at older AMD cards such as the RX Vega 56.
+C# and WPF: native Windows controls, no web view, no NuGet packages.
 
-Model manager with Hugging Face download, OpenAI-compatible API, markdown chat with edit/regenerate/branch, profiles,
-RAM and VRAM watchdog, PDF/Office/text/image attachments, keyword folder search, and tools that ask before changing anything.
+CruxDesk has not yet been run with a real model and this engine build. Its checks use a stand-in engine.
 
-Build and run (needs the .NET 10 SDK):
+## Features
 
-    dotnet build -c Release
-    .\bin\Release\net10.0-windows\CruxDesk.exe
+- **Chat:** markdown replies, edit, regenerate and branch. PDF, Office, text and image attachments, keyword folder search, and tools that ask before changing anything.
+- **Models:** find the GGUF files on your PC or download them from Hugging Face.
+- **Settings:** the engine's options and optimizations, saved as named profiles. Export and import share a profile; an imported one can only change speed and reply settings.
+- **Safety:** RAM and video memory are checked before loading, and a watchdog stops the engine if memory runs low.
+- **Performance:** writing speed, memory use and pauses for each reply.
+- **Optimize:**
+  - Auto-tuner: tries settings one at a time and saves a faster set that still answers correctly.
+  - Hardware: which of your models fit this PC.
+  - Quality guard: compares answers with a reference you saved.
+  - Experts: which experts of a mixture-of-experts model your prompts use.
+  - Quantize: makes a smaller copy of a model, with per-layer rules and an importance matrix built from your chats.
+  - Timeline: how long each GPU kernel takes while the model writes.
+- **API access:** an OpenAI-compatible server for other programs on this PC.
+- **Updates:** from GitHub Releases.
 
-`engine\` holds a copy of the `llama-server` build from `cruxvk-next` (c45bf0d). It is not in git.
-Chats, profiles and snapshots are saved in `data\`.
+## Requirements
 
-Self-check (no model, no GPU work):
+- Windows 10 or 11, 64-bit.
+- A graphics card with a Vulkan driver. The memory limits and readouts assume 8 GB of video memory.
+- To build: the .NET 10 SDK. A release zip includes .NET and needs no install.
+- For PDF attachments: `pdftotext`, which comes with Git for Windows.
+- Model files (GGUF). None are included.
 
-    dotnet build tests\FakeEngine -c Release
-    Start-Process .\bin\Release\net10.0-windows\CruxDesk.exe -Wait -ArgumentList '--selftest','report.txt','README.md',"$PWD\tests\FakeEngine\bin\Release\net10.0"
+## Setup
 
-Crash check (the engine must die with the app): run the same exe with `--selftest-orphan <FakeEngine folder>`, then confirm no `llama-server` process is left.
+The engine is not in this repository. Put a `llama-server` build and its DLLs in `app\engine\` (or choose a folder under Settings > Engine folder). The app is written for the CruxVK build, whose source is not published here yet; other builds may reject some settings.
 
-UI check against the stand-in (uses a scratch data folder, so real chats are untouched):
+Optional, for two Optimize tabs:
 
-    $env:CRUXDESK_DATA = "$env:TEMP\cruxdesk-uitest"
-    Start-Process .\bin\Release\net10.0-windows\CruxDesk.exe -Wait -ArgumentList '--uitest',"$PWD\tests\FakeEngine\bin\Release\net10.0",'ui.txt'
-    Remove-Item Env:CRUXDESK_DATA
+- **Quantize:** `llama-quantize.exe` and `llama-imatrix.exe` in `app\engine\`.
+- **Timeline:** an engine build with timing hooks in `app\engine-timeline\`. It writes its timings to the file named by `CRUXVK_TIMELINE`.
 
-Updates come from GitHub Releases tagged `cruxdesk-vX.Y.Z` with `CruxDesk.zip` attached. To make one: `.\release.ps1 0.2.0`.
-Only a published copy (unzipped or installed) replaces itself. A source build just says a new version is out.
+Then, from the `app` folder:
 
-**Optimize** (sidebar): the auto-tuner tries settings one at a time and saves a faster, still-accurate set as a profile; the hardware tab says which models fit; the quality tab compares answers with a saved reference; the experts tab records which MoE experts your prompts use.
+```powershell
+dotnet build CruxDesk.csproj -c Release
+```
 
-**Performance** shows writing speed, memory use and pauses for each reply. **Export / Import** share a profile; an imported file can only change speed and reply settings.
+```powershell
+.\bin\Release\net10.0-windows\CruxDesk.exe
+```
 
-The **Quantize** tab wraps `llama-quantize` and `llama-imatrix`. Build them from `cruxvk-next\src` in their own folder (CPU only) and copy the two exe files into `engine\`.
+Choose your model under **Models**, then press **Load model**. Chats, profiles and snapshots are saved in `app\data\`, which git ignores.
 
-The **Timeline** tab needs a timing build of the engine in `engine-timeline\` (a patched copy of the engine source, one env var: `CRUXVK_TIMELINE`).
+If loading stalls with an engine in a new folder, add an antivirus exclusion for that folder.
 
-Portable build for another PC: `.\publish.ps1`. Unzip it, then optionally run `install.ps1` from inside for a Start menu shortcut.
-Publishing needs Visual Studio 2022: the Microsoft C++ runtime files are copied from its redistributable folder. For UI checks and screenshots, set `CRUXDESK_DATA` to a scratch folder.
+## Releases
 
-## Not tried yet
-- Loading a real model. This engine build has never run one.
-- If a server started from a new folder stalls while loading weights, add an antivirus exclusion for `engine\`.
+No release has been published yet.
+
+`.\publish.ps1` builds `dist\CruxDesk.zip`. It needs `engine\` filled in, and Visual Studio 2022 for the Microsoft C++ runtime files.
+
+| In the zip | Not in the zip |
+|---|---|
+| The app with .NET | Model files |
+| `engine\`, and `engine-timeline\` if present | The Vulkan runtime (comes with the graphics driver) |
+| Microsoft C++ runtime DLLs | `pdftotext` |
+| `install.ps1` (Start menu shortcut) | |
+
+To release version 0.2.0, run `.\release.ps1 0.2.0` and follow its link. It uses the tag `cruxdesk-v0.2.0` with `CruxDesk.zip` attached. Published copies update themselves from these releases; a source build only says a new version is out.
+
+## Checks
+
+No model is loaded and the GPU is not used. Run one check at a time.
+
+```powershell
+dotnet build tests\FakeEngine -c Release
+```
+
+```powershell
+Start-Process .\bin\Release\net10.0-windows\CruxDesk.exe -Wait -ArgumentList '--selftest','report.txt','README.md',"$PWD\tests\FakeEngine\bin\Release\net10.0"
+```
+
+UI check, with a scratch data folder so your chats are not touched:
+
+```powershell
+$env:CRUXDESK_DATA = "$env:TEMP\cruxdesk-uitest"
+Start-Process .\bin\Release\net10.0-windows\CruxDesk.exe -Wait -ArgumentList '--uitest',"$PWD\tests\FakeEngine\bin\Release\net10.0",'ui.txt'
+Remove-Item Env:CRUXDESK_DATA
+```
+
+To check that the engine closes with the app, run the exe with `--selftest-orphan <FakeEngine folder>` and confirm no `llama-server` process is left.

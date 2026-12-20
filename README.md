@@ -5,6 +5,9 @@ Can a Radeon RX Vega 56 run a frontier open-weight LLM at a speed you’d actual
 
 CruxVK is a Vulkan LLM inference project for older AMD GPUs. The first target is the Radeon RX Vega 56, a 2017 card with 8 GB of HBM2. The challenge is to get a modern frontier open-weight model running locally, then show how fast it responds, how much context it can handle, and whether its answers hold up. AMD Vega 56 specifications
 
+CruxDesk
+[CruxDesk](app/README.md) is the Windows desktop app for the engine: chat, model downloads, every engine setting as named profiles, memory safety, performance charts and tuning tools. It has not yet been run with a real model.
+
 First Vega 56 baseline
 December 17, 2026. Ryzen 7 2700, Radeon RX Vega 56, Vulkan, and eight CPU threads. The build was 88405c1af (13171) with -ngl 4. The tool reports a model size of 22.56 GiB for this split GGUF. The rows below are five repeats each of two independent llama-bench tests.
 Test	Mean tok/s	Median tok/s	Range tok/s
