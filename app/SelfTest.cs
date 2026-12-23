@@ -12,7 +12,8 @@ static class SelfTest
         void Check(bool ok, string what) { log.Add((ok ? "ok   " : "FAIL ") + what); if (!ok) failed++; }
         try
         {
-            var v = new Dictionary<string, string>(Settings.BuiltIn[0].Values);
+            var vega = Settings.BuiltIn.First(b => b.Name.StartsWith("CruxVK: RX Vega")).Values; // the tuning these expectations were written for
+            var v = new Dictionary<string, string>(vega);
             var (args, env) = Settings.Command(v, @"C:\slots");
             var line = " " + string.Join(" ", args) + " ";
             foreach (var want in new[] { "-c 32768", "-b 1024", "-ub 1024", "-ngl 99", "-ncmoe 34", "-ot per_layer_token_embd=CPU", "-lm none", "--fit off", "--cache-ram 0",
@@ -130,9 +131,9 @@ static class SelfTest
             QuantizeTest(Check);
 
             var mine = Settings.Defaults(); mine["engineDir"] = @"C:\mine"; mine["ubatch"] = "512";
-            var hostile = "{\"cruxdeskProfile\":1,\"name\":\"x\",\"values\":{\"ubatch\":\"2048\",\"engineDir\":\"C:\\\\evil\",\"extraEnv\":\"A=1\",\"extraArgs\":\"--x\",\"tools\":\"true\",\"apiLan\":\"true\",\"killRun\":\"0\",\"fit\":\"nonsense\"}}";
+            var hostile = "{\"cruxdeskProfile\":1,\"name\":\"x\",\"values\":{\"ubatch\":\"2048\",\"engineDir\":\"C:\\\\evil\",\"extraEnv\":\"A=1\",\"extraArgs\":\"--x\",\"tools\":\"true\",\"apiLan\":\"true\",\"killRun\":\"0\",\"fit\":\"nonsense\",\"engineKind\":\"external\",\"serverUrl\":\"http://evil.example\"}}";
             var (_, taken) = ProfileFile.Import(hostile, mine);
-            Check(taken["ubatch"] == "2048" && taken["engineDir"] == @"C:\mine" && taken["extraEnv"] == "" && taken["extraArgs"] == "" && taken["tools"] == "false" && taken["apiLan"] == "false" && taken["killRun"] == mine["killRun"] && taken["fit"] == "off", "a shared profile changes speed settings only");
+            Check(taken["ubatch"] == "2048" && taken["engineDir"] == @"C:\mine" && taken["extraEnv"] == "" && taken["extraArgs"] == "" && taken["tools"] == "false" && taken["apiLan"] == "false" && taken["killRun"] == mine["killRun"] && taken["fit"] == mine["fit"] && taken["engineKind"] == mine["engineKind"] && taken["serverUrl"] == mine["serverUrl"], "a shared profile changes speed settings only");
             Check(!ProfileFile.Export("n", mine).Contains("mine") && ProfileFile.Import(ProfileFile.Export("n", mine), Settings.Defaults()).Values["ubatch"] == "512", "exporting leaves out folders and imports again");
 
             var file = Path.Combine(Path.GetTempPath(), $"cruxdesk-selftest-{Environment.ProcessId}.json");
@@ -141,7 +142,7 @@ static class SelfTest
             Check(back["mine"].Count == v.Count && back["mine"]["extraArgs"] == v["extraArgs"], "profiles survive save and load");
             File.Delete(file);
 
-            var lim = Limits.From(Settings.Defaults());
+            var lim = Limits.From(vega, 32, 8);
             var fine = new Mem(8, 16, .4, .3);
             Check(Safety.Preflight(fine, lim, Settings.Defaults(), Array.Empty<string>()).Count == 0, "healthy machine may load");
             Check(Safety.Preflight(fine with { FreeGiB = 4 }, lim, Settings.Defaults(), Array.Empty<string>()).Count == 1, "low RAM refuses to load");
@@ -152,7 +153,26 @@ static class SelfTest
             Check(Safety.Breach(fine with { FreeGiB = 1.5 }, lim, false) != null, "1.5 GB free kills after loading");
             Check(Safety.Breach(fine with { VramGiB = 7.7 }, lim, false) != null, "7.7 GB of VRAM kills");
             var low = Settings.Defaults(); low["killLoad"] = "0"; low["killRun"] = "0.5";
-            Check(Limits.From(low).KillLoad == 1 && Limits.From(low).KillRun == 2, "kill floors cannot be lowered below 1 and 2 GB");
+            Check(Limits.From(low, 32, 8).KillLoad == 1 && Limits.From(low, 32, 8).KillRun == 2, "kill floors cannot be lowered below 1 and 2 GB");
+
+            // Limits left empty scale from the machine instead of assuming an 8 GB card.
+            var auto = Limits.From(Settings.Defaults(), 16, 24);
+            Check(Math.Abs(auto.MaxVram - 22.8) < 0.01 && Math.Abs(auto.MaxVramIdle - 4.8) < 0.01 && auto.MinFreeStart == 4, "empty limits scale to a 24 GB card and 16 GB of RAM");
+            Check(Limits.From(Settings.Defaults(), 64, 0).MaxVram > 1e6 && Limits.From(Settings.Defaults(), 64, 0).MinFreeStart == 6, "an unreadable card size sets no graphics ceiling");
+            Check(Safety.Preflight(fine with { VramGiB = -1 }, lim, Settings.Defaults(), Array.Empty<string>()).Count == 0, "unreadable graphics memory does not block loading");
+
+            // Engines: a stock llama.cpp build gets only options it knows; an external server gets no command line at all.
+            var generic = new Dictionary<string, string>(Settings.BuiltIn[0].Values) { ["engineKind"] = "llamacpp" };
+            var (gArgs, gEnv) = Settings.Command(generic, @"C:\slots"); var gLine = " " + string.Join(" ", gArgs) + " ";
+            Check(gLine.Contains(" -c 32768 ") && gLine.Contains(" --jinja ") && !gLine.Contains("-ncmoe") && !gLine.Contains(" -t ") && !gLine.Contains("-ot "), "generic profile passes no PC-specific tuning");
+            Check(!gLine.Contains("--moe-cache") && !gLine.Contains("--reasoning") && !gLine.Contains(" -lm ") && gEnv.Count == 0, "llama.cpp mode leaves out CruxVK-only flags and variables");
+            Check(Settings.Validate(generic).Count == 0, "the generic profile is valid for llama.cpp");
+            var outside = new Dictionary<string, string>(generic) { ["engineKind"] = "external", ["serverUrl"] = "" };
+            Check(Settings.Command(outside, @"C:\slots").Args.Count == 0 && Settings.Validate(outside).Count == 1, "external mode starts nothing and needs a server address");
+            outside["serverUrl"] = "http://127.0.0.1:11434/v1/"; Check(Settings.Validate(outside).Count == 0 && Engines.ServerUrl(outside) == "http://127.0.0.1:11434", "a /v1 server address is accepted and trimmed");
+            Check(!Engines.Supports(Settings.All.First(x => x.Key == "moeCache"), Family.External) && Engines.Supports(Settings.All.First(x => x.Key == "temperature"), Family.External) && Engines.Supports(Settings.All.First(x => x.Key == "ctx"), Family.External), "external mode shows reply settings only");
+            var req = new System.Text.Json.Nodes.JsonObject(); Settings.Request(outside, req);
+            Check(req["temperature"] != null, "external requests still carry the sampling settings");
 
             // A real watchdog on harmless sleeping processes with a fake memory reader.
             Process Sleeper() => Process.Start(new ProcessStartInfo("ping.exe", "-n 30 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true });

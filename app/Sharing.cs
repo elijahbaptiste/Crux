@@ -12,7 +12,7 @@ public static class ProfileFile
     public static bool Shareable(Setting s) =>
         s.Kind is not (Kind.File or Kind.Folder)
         && s.Group is not ("Safety" or "Server and extras" or "Documents, images and tools")
-        && s.Key is not ("system" or "expertTrace" or "kvDumpMax");
+        && s.Key is not ("system" or "expertTrace" or "kvDumpMax" or "engineKind" or "serverUrl" or "remoteModel"); // which engine, and where chats are sent, stay with the user
 
     public static string Export(string name, Dictionary<string, string> values) => JsonSerializer.Serialize(new
     {

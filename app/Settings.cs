@@ -22,22 +22,25 @@ public static class Settings
     public static readonly Setting[] All =
     {
         // ---- Model and memory
+        new("engineKind", "Model and memory", "Engine", Kind.Choice, "cruxvk", "CruxVK is the build that comes with the app and offers every setting. A llama.cpp build you downloaded (CUDA, HIP, Vulkan, CPU, or a fork such as ik_llama.cpp) is started by the app too, with the options it understands. A server that is already running, such as Ollama or LM Studio, is only chatted with: the app cannot load models into it or watch its memory.", Choices: Engines.All.Select(e => e.Id).ToArray()),
+        new("serverUrl", "Model and memory", "Server address", Kind.Text, "http://127.0.0.1:11434", "Where the running server listens. Ollama: http://127.0.0.1:11434. LM Studio: http://127.0.0.1:1234. KoboldCpp: http://127.0.0.1:5001."),
+        new("remoteModel", "Model and memory", "Model name on the server", Kind.Text, "", "The name the server knows the model by, for example qwen3:8b in Ollama. Load it in the server first. Empty uses whatever the server has loaded."),
         new("model", "Model and memory", "Model file (GGUF)", Kind.File, "", "The model to load. For split models pick part 1.", Flag: "-m"),
         new("engineDir", "Model and memory", "Engine folder", Kind.Folder, "", "Folder with llama-server.exe. Empty uses the bundled engine. If loading stalls with an engine in a new folder, antivirus is a likely cause: add an exclusion for the folder."),
         new("ctx", "Context", "Context size (tokens)", Kind.Int, "32768", "How much the model can see at once. Bigger needs more memory.", Proven, "-c"),
         new("batch", "Processor and speed", "Logical batch size (-b)", Kind.Int, "1024", "Prompt tokens handed to the engine at once.", Proven, "-b"),
         new("ubatch", "Processor and speed", "Physical batch size (-ub)", Kind.Int, "1024", "Tokens per GPU pass. 2048 prefills faster but runs out of memory at 96K and is slow on the second long request with hot switch.", Proven, "-ub"),
         new("ngl", "Model and memory", "Layers on the GPU", Kind.Int, "99", "99 means all of them.", Proven, "-ngl"),
-        new("ncmoe", "Model and memory", "Expert layers kept in RAM", Kind.Int, "34", "MoE expert weights of the first N layers stay in system memory.", Proven, "-ncmoe"),
-        new("overrideTensor", "Model and memory", "Tensor placement override", Kind.Text, "per_layer_token_embd=CPU", "pattern=buffer pairs. Empty for none.", Proven, "-ot"),
+        new("ncmoe", "Model and memory", "Expert layers kept in RAM", Kind.Int, "", "For mixture-of-experts models: the expert weights of the first N layers stay in system memory, which saves graphics memory. Empty keeps them on the graphics card.", Proven, "-ncmoe"),
+        new("overrideTensor", "Model and memory", "Tensor placement override", Kind.Text, "", "pattern=buffer pairs, for example per_layer_token_embd=CPU. Empty for none.", Proven, "-ot"),
         new("loadMode", "Model and memory", "Load mode", Kind.Choice, "none", "none avoided the worst RAM dips while loading. mlock locks the model in RAM.", Proven, "-lm", Choices: new[] { "", "auto", "none", "mmap", "mlock", "mmap+mlock", "dio" }),
-        new("fit", "Model and memory", "Auto-fit to GPU memory", Kind.Choice, "off", "Lets the engine change unset options to fit.", Proven, "--fit", Choices: new[] { "off", "on" }),
-        new("cacheRam", "Model and memory", "Prompt cache in RAM (MiB)", Kind.Int, "0", "The engine default is 8192 MiB of RAM, too much for this PC. 0 turns it off.", Proven, "--cache-ram"),
+        new("fit", "Model and memory", "Auto-fit to GPU memory", Kind.Choice, "on", "Lets the engine lower the context or move layers to the CPU when the model would not fit in graphics memory. Only options you left empty are changed.", Proven, "--fit", Choices: new[] { "off", "on" }),
+        new("cacheRam", "Model and memory", "Prompt cache in RAM (MiB)", Kind.Int, "", "RAM the engine may use to keep recent prompts. Empty uses the engine default (8192 MiB). 0 turns it off, which saves memory on small PCs.", Proven, "--cache-ram"),
         new("ctk", "Model and memory", "KV cache type (K)", Kind.Choice, "q8_0", "Smaller types save GPU memory.", Proven, "-ctk", Choices: KvTypes),
         new("ctv", "Model and memory", "KV cache type (V)", Kind.Choice, "q8_0", "Same choice as K, for the other half of the model's memory of the chat.", Proven, "-ctv", Choices: KvTypes),
         new("flashAttn", "Model and memory", "Flash attention", Kind.Choice, "on", "A faster attention method that uses less memory.", Proven, "-fa", Choices: new[] { "on", "off", "auto" }),
-        new("threads", "Processor and speed", "CPU threads (generation)", Kind.Int, "8", "Processor threads used while writing a reply.", Proven, "-t"),
-        new("threadsBatch", "Processor and speed", "CPU threads (prefill)", Kind.Int, "12", "Processor threads used while reading your message.", Proven, "-tb"),
+        new("threads", "Processor and speed", "CPU threads (generation)", Kind.Int, "", "Processor threads used while writing a reply. Empty lets the engine choose from your CPU.", Proven, "-t"),
+        new("threadsBatch", "Processor and speed", "CPU threads (prefill)", Kind.Int, "", "Processor threads used while reading your message. Empty uses the same as above.", Proven, "-tb"),
         new("parallel", "Processor and speed", "Requests at once", Kind.Int, "1", "Above 1 lets other API programs be served together. They share the context, use more memory, and chat snapshots are off.", Untested, "-np"),
         new("powerMode", "Processor and speed", "Power mode", Kind.Choice, "balanced", "Applies at the next model load. quiet: lowest priority and half the CPU threads, so the PC stays usable and runs cooler. max: normal priority. Graphics card clocks and fans are not changed.", Choices: new[] { "quiet", "balanced", "max" }),
         new("contextShift", "Context", "Disable context shift", Kind.Bool, "true", "Stops the engine silently dropping old text.", Proven, "--no-context-shift"),
@@ -157,16 +160,16 @@ public static class Settings
         new("toolsFolder", "Documents, images and tools", "Folder the tools may use", Kind.Folder, "", "One folder, not a whole drive."),
 
         // ---- Safety
-        new("minFreeStart", "Safety", "Free RAM needed to start loading (GiB)", Kind.Number, "6", "Loading is refused below this."),
+        new("minFreeStart", "Safety", "Free RAM needed to start loading (GiB)", Kind.Number, "", "Loading is refused below this. Empty uses 6, or a quarter of your RAM on a small PC."),
         new("killLoad", "Safety", "Stop the engine below this free RAM while loading (GiB)", Kind.Number, "1", "Cannot go below 1."),
         new("killRun", "Safety", "Stop the engine below this free RAM after loading (GiB)", Kind.Number, "2", "Cannot go below 2."),
-        new("maxVramIdle", "Safety", "GPU memory allowed in use before loading (GiB)", Kind.Number, "1", "Other programs holding GPU memory can push the model into system RAM."),
-        new("maxVram", "Safety", "Stop the engine above this GPU memory (GiB)", Kind.Number, "7.6", "The card has 8."),
+        new("maxVramIdle", "Safety", "GPU memory allowed in use before loading (GiB)", Kind.Number, "", "Other programs holding GPU memory can push the model into system RAM. Empty uses a fifth of your card, at least 1."),
+        new("maxVram", "Safety", "Stop the engine above this GPU memory (GiB)", Kind.Number, "", "Empty uses 95% of your card's memory."),
         new("allowBigCtx", "Safety", "Allow context above 96K", Kind.Bool, "false", "96K is the test-runner cap."),
 
         // ---- Server and extras
         new("port", "Server and extras", "Port", Kind.Int, "8177", "Local only. Kept apart from your other servers and test scripts."),
-        new("apiKey", "Server and extras", "API key", Kind.Text, "", "Other programs must send this key to use the engine. Empty means any program on this PC can.", Flag: "--api-key"),
+        new("apiKey", "Server and extras", "API key", Kind.Text, "", "Other programs must send this key to use the engine. Empty means any program on this PC can. For a server that is already running, this is the key the app sends to it.", Flag: "--api-key"),
         new("apiCors", "Server and extras", "Websites allowed to call the API", Kind.Text, "localhost", "localhost stops web pages you visit from using your model. The engine's own default allows every site.", Flag: "--cors-origins"),
         new("apiLan", "Server and extras", "Allow other devices on your network", Kind.Bool, "false", "Needs an API key of at least 8 characters. Traffic is not encrypted, so only use it on a network you trust. Windows may ask to allow it through the firewall."),
         new("extraArgs", "Server and extras", "Extra engine options", Kind.Text, "", "Anything else from llama-server --help, for example: --poll 0 --prio -1. Put quotes around values with spaces."),
@@ -246,7 +249,7 @@ public static class Settings
     // order of the drop-downs; settings not listed in Typical go under each one's Advanced
     public static readonly string[] Groups = { "Model and memory", "Context", "Processor and speed", "Sampling", "Replies and output", "Expert cache",
         "Speculative decoding", "Prompts and snapshots", "Documents, images and tools", "Server and extras", "Safety", "Vulkan and kernels", "Workgroup overrides" };
-    public static readonly HashSet<string> Typical = new(("model engineDir ngl ncmoe ctk ctv ctx threads powerMode temperature topP topK minP repeatPenalty seed maxTokens thinking system stop " +
+    public static readonly HashSet<string> Typical = new(("engineKind serverUrl remoteModel model engineDir ngl ncmoe ctk ctv ctx threads powerMode temperature topP topK minP repeatPenalty seed maxTokens thinking system stop " +
         "moeCache cacheStats specType draftModel draftMax summarize compress chatSnapshot searchFolder mmproj tools toolsFolder port apiKey apiLan unloadMinutes " +
         "minFreeStart maxVram allowBigCtx").Split(' '));
 
@@ -254,7 +257,8 @@ public static class Settings
     public static void Request(Dictionary<string, string> v, JsonObject body)
     {
         var inv = System.Globalization.CultureInfo.InvariantCulture;
-        foreach (var s in All.Where(s => s.Api != null))
+        var family = Engines.Of(v);
+        foreach (var s in All.Where(s => s.Api != null && Engines.Supports(s, family)))
         {
             var x = v.GetValueOrDefault(s.Key, s.Default).Trim();
             if (s.Kind == Kind.Bool) { if (x == "true") body[s.Api] = true; }
@@ -290,7 +294,7 @@ public static class Settings
 
     public static Dictionary<string, string> Defaults() => All.ToDictionary(s => s.Key, s => s.Default);
 
-    // Tiers from the recommended table in runtime\FINAL.md.
+    // Generic starting points. The last one is the original tuning for the developer's own PC.
     public static readonly (string Name, Dictionary<string, string> Values)[] BuiltIn = Build();
     static (string, Dictionary<string, string>)[] Build()
     {
@@ -300,25 +304,36 @@ public static class Settings
             if (spec) { d["specType"] = "draft-mtp"; d["draftMax"] = "1"; d["ctkd"] = d["ctvd"] = "q8_0"; d["draftUbatch"] = "8"; }
             return d;
         }
+        // The values CruxVK was measured with on an RX Vega 56 (8 GB) with 32 GB of RAM. Other PCs should start from "32K balanced".
+        Dictionary<string, string> Vega()
+        {
+            var d = P(32768, 1536, false);
+            d["ncmoe"] = "34"; d["overrideTensor"] = "per_layer_token_embd=CPU"; d["fit"] = "off"; d["cacheRam"] = "0"; d["threads"] = "8"; d["threadsBatch"] = "12";
+            d["minFreeStart"] = "6"; d["maxVramIdle"] = "1"; d["maxVram"] = "7.6";
+            return d;
+        }
         return new[]
         {
-            ("32K balanced (proven)", P(32768, 1536, false)),
-            ("32K + speculation (proven)", P(32768, 1536, true)),
-            ("16K (estimate, untested)", P(16384, 1792, false)),
-            ("64K (spec run only)", P(65536, 1536, true)),
-            ("96K long documents (proven)", P(98304, 512, false)),
+            ("32K balanced", P(32768, 1536, false)),
+            ("16K small memory", P(16384, 1792, false)),
+            ("64K", P(65536, 1536, false)),
+            ("96K long documents", P(98304, 512, false)),
+            ("CruxVK: 32K + speculation (model with a draft head)", P(32768, 1536, true)),
+            ("CruxVK: RX Vega 56 8 GB, original tuning", Vega()),
         };
     }
 
     public static List<string> Validate(Dictionary<string, string> v)
     {
         var bad = new List<string>();
-        foreach (var key in new[] { "ctx", "batch", "ubatch", "ncmoe", "cacheRam", "port" })
-            if (v.GetValueOrDefault(key, "").Trim() == "") bad.Add($"{All.First(s => s.Key == key).Label}: cannot be empty, the engine's own default is unsafe on this PC.");
+        var family = Engines.Of(v);
+        foreach (var key in family == Family.External ? new[] { "ctx", "serverUrl" } : new[] { "ctx", "batch", "ubatch", "port" })
+            if (v.GetValueOrDefault(key, "").Trim() == "") bad.Add($"{All.First(s => s.Key == key).Label}: cannot be empty." + (key == "ctx" ? " The engine's own default would load the model's full native context." : ""));
+        if (family == Family.External && v.GetValueOrDefault("serverUrl", "").Trim() != "" && !Uri.TryCreate(Engines.ServerUrl(v), UriKind.Absolute, out var url)) bad.Add("Server address: write it like http://127.0.0.1:11434.");
         if (long.TryParse(v.GetValueOrDefault("ctx"), out var ctx) && ctx < 512) bad.Add("Context size must be at least 512 (0 would load the model's full native context).");
         var reserved = Split(v.GetValueOrDefault("extraArgs", "")).Select(a => a.Split('=')[0]).Intersect(new[] { "-c", "--ctx-size", "-m", "--model", "--host", "--port", "-np", "--parallel", "-cram", "--cache-ram", "--api-key", "--cors-origins" }).ToList();
         if (reserved.Count > 0) bad.Add($"Extra engine options cannot set {string.Join(", ", reserved)}: use the setting itself, so the safety checks can see it.");
-        foreach (var s in All)
+        foreach (var s in All.Where(t => Engines.Supports(t, family)))
         {
             var x = v.GetValueOrDefault(s.Key, s.Default).Trim();
             if (x == "") continue;
@@ -328,20 +343,20 @@ public static class Settings
             if (s.Pattern != null && !Regex.IsMatch(x, s.Pattern)) bad.Add($"{s.Label}: wrong format. {s.Help}");
         }
         if (Bias(v.GetValueOrDefault("logitBias", "")) == null) bad.Add("Token bias: write it as number:strength pairs, for example 123:-5, 456:2.");
-        if (v.GetValueOrDefault("vkPinned") == "true" && v.GetValueOrDefault("vkLookup") != "true") bad.Add("Pinned expert memory needs the Vulkan expert lookup turned on.");
+        if (family == Family.Crux && v.GetValueOrDefault("vkPinned") == "true" && v.GetValueOrDefault("vkLookup") != "true") bad.Add("Pinned expert memory needs the Vulkan expert lookup turned on.");
         if (v.GetValueOrDefault("jsonSchema", "").Trim() is { Length: > 0 } schema)
         {
             try { if (System.Text.Json.Nodes.JsonNode.Parse(schema) is not System.Text.Json.Nodes.JsonObject) bad.Add("The JSON schema must be a JSON object."); }
             catch (JsonException) { bad.Add("The JSON schema is not valid JSON."); }
             if (v.GetValueOrDefault("grammar", "").Trim() != "") bad.Add("Use a JSON schema or a grammar, not both.");
         }
-        if (v.GetValueOrDefault("parallel", "1") != "1")
+        if (family != Family.External && v.GetValueOrDefault("parallel", "1") != "1")
         {
             if (!int.TryParse(v.GetValueOrDefault("parallel"), out var np) || np < 1 || np > 8) bad.Add("Requests at once must be 1 to 8.");
             if (v.GetValueOrDefault("chatSnapshot") == "true" || v.GetValueOrDefault("chunk", "0") is not ("" or "0")) bad.Add("Snapshots need \"Requests at once\" set to 1.");
         }
         if (v.GetValueOrDefault("tools") == "true" && v.GetValueOrDefault("toolsFolder", "") == "") bad.Add("Pick the folder the tools may use.");
-        if (v.GetValueOrDefault("apiLan") == "true" && v.GetValueOrDefault("apiKey", "").Trim().Length < 8) bad.Add("Network access needs an API key of at least 8 characters.");
+        if (family != Family.External && v.GetValueOrDefault("apiLan") == "true" && v.GetValueOrDefault("apiKey", "").Trim().Length < 8) bad.Add("Network access needs an API key of at least 8 characters.");
         return bad;
     }
 
@@ -349,7 +364,9 @@ public static class Settings
     {
         string Get(Setting s) => v.GetValueOrDefault(s.Key, s.Default).Trim();
         var args = new List<string>(); var env = new Dictionary<string, string>();
-        foreach (var s in All)
+        var family = Engines.Of(v);
+        if (family == Family.External) return (args, env); // nothing is started
+        foreach (var s in All.Where(t => Engines.Supports(t, family)))
         {
             var x = Get(s);
             if (s.Kind == Kind.Bool)
@@ -368,9 +385,11 @@ public static class Settings
         if (v.GetValueOrDefault("powerMode") == "quiet")
             foreach (var flag in new[] { "-t", "-tb" })
                 if (args.IndexOf(flag) is var at and >= 0 && int.TryParse(args[at + 1], out var n)) args[at + 1] = "" + Math.Max(1, n / 2);
-        args.AddRange(new[] { "--reasoning", v.GetValueOrDefault("thinking") == "true" ? "on" : "off", "--host", v.GetValueOrDefault("apiLan") == "true" ? "0.0.0.0" : "127.0.0.1",
+        // Older llama.cpp builds do not know --reasoning; each message carries enable_thinking for them anyway.
+        if (family == Family.Crux) args.AddRange(new[] { "--reasoning", v.GetValueOrDefault("thinking") == "true" ? "on" : "off" });
+        args.AddRange(new[] { "--host", v.GetValueOrDefault("apiLan") == "true" ? "0.0.0.0" : "127.0.0.1",
             "--port", v.GetValueOrDefault("port", "8177"), "--jinja" });
-        if (v.GetValueOrDefault("chatSnapshot") == "true" || v.GetValueOrDefault("chunk", "0") is not ("" or "0"))
+        if (v.GetValueOrDefault("chatSnapshot") == "true" || (family == Family.Crux && v.GetValueOrDefault("chunk", "0") is not ("" or "0")))
             args.AddRange(new[] { "--slot-save-path", snapshotDir });
         args.AddRange(Split(v.GetValueOrDefault("extraArgs", "")));
         foreach (var pair in v.GetValueOrDefault("extraEnv", "").Split(';', StringSplitOptions.RemoveEmptyEntries))

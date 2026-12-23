@@ -71,10 +71,15 @@ public static class Memory
 
 public record Limits(double MinFreeStart, double KillLoad, double KillRun, double MaxVramIdle, double MaxVram, bool AllowBigCtx)
 {
-    public static Limits From(Dictionary<string, string> v)
+    // Empty limits scale from this PC: a quarter of the RAM (at most 6 GB) to start, a fifth of the card (at least 1 GB) may already be in use, and 95% of the card is the ceiling.
+    public static Limits From(Dictionary<string, string> v) => From(v, Memory.Read().TotalGiB, Specs.VramGiB);
+    public static Limits From(Dictionary<string, string> v, double ramGiB, double vramGiB)
     {
         double N(string k, double d) => double.TryParse(v.GetValueOrDefault(k), System.Globalization.CultureInfo.InvariantCulture, out var x) ? x : d;
-        return new Limits(N("minFreeStart", 6), Math.Max(1, N("killLoad", 1)), Math.Max(2, N("killRun", 2)), N("maxVramIdle", 1), Math.Min(7.9, N("maxVram", 7.6)), v.GetValueOrDefault("allowBigCtx") == "true");
+        double ram = ramGiB > 0 ? ramGiB : 24;
+        double card = vramGiB > 0 ? vramGiB : double.PositiveInfinity; // unknown card size: no ceiling, the free-RAM rules still apply
+        return new Limits(N("minFreeStart", Math.Min(6, ram * 0.25)), Math.Max(1, N("killLoad", 1)), Math.Max(2, N("killRun", 2)),
+            N("maxVramIdle", Math.Max(1, card * 0.2)), N("maxVram", card * 0.95), v.GetValueOrDefault("allowBigCtx") == "true");
     }
 }
 
@@ -86,10 +91,9 @@ public static class Safety
         var why = new List<string>();
         bool pinned = v.GetValueOrDefault("vkPinned") == "true" || (v.GetValueOrDefault("extraArgs") ?? "").Contains("--moe-cache-vk-pinned");
         if (m.FreeGiB < l.MinFreeStart) why.Add($"Not enough free memory: {m.FreeGiB:0.0} GB free, {l.MinFreeStart:0.#} GB needed. Close some programs (browsers use a lot) and try again.");
-        if (pinned && m.FreeGiB < 11) why.Add($"Pinned expert memory needs 11 GB free and only {m.FreeGiB:0.0} GB is. Turn it off in Settings.");
+        if (Engines.Of(v) == Family.Crux && pinned && m.FreeGiB < 11) why.Add($"Pinned expert memory needs 11 GB free and only {m.FreeGiB:0.0} GB is. Turn it off in Settings.");
         if (m.Commit >= 0.85) why.Add($"Windows has promised out {m.Commit:P0} of its memory and page file. Close some programs.");
-        if (m.VramGiB >= l.MaxVramIdle) why.Add($"The graphics card already holds {m.VramGiB:0.0} GB. Close games, video editors or other AI apps.");
-        if (m.VramGiB < 0) why.Add("Graphics memory could not be read, so loading is not safe to check.");
+        if (m.VramGiB >= 0 && m.VramGiB >= l.MaxVramIdle) why.Add($"The graphics card already holds {m.VramGiB:0.0} GB. Close games, video editors or other AI apps.");
         var others = otherEngines.ToList();
         if (others.Count > 0) why.Add("Another model program is already running: " + string.Join(", ", others) + ". Two will not fit.");
         if (int.TryParse(v.GetValueOrDefault("ctx"), out var ctx) && ctx > 98304 && !l.AllowBigCtx) why.Add($"Context {ctx} is above the 96K safety cap. Lower it, or allow it under Safety.");
@@ -162,14 +166,34 @@ public sealed class Engine
 
     Process process; Watchdog watchdog; readonly Queue<string> tail = new(); 
     int port;
+    string baseUrl; bool external; // external: a server this app did not start
+    public Family Family { get; private set; } = Family.Crux;
+    public string Model { get; private set; } = ""; // model name sent with each request; empty for llama-server, which has one model loaded
     // data\gpu-lock.txt may name a lock file that other GPU jobs hold while they run; it is only read here
     static string GpuLock => Path.Combine(App.Data, "gpu-lock.txt") is var f && File.Exists(f) ? File.ReadAllText(f).Trim() : "";
     static readonly HttpClient Http = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromHours(2) };
     AuthenticationHeaderValue auth; // set when the engine was started with an API key
-    HttpRequestMessage Request(string path, JsonNode body) =>
-        new(HttpMethod.Post, $"http://127.0.0.1:{port}{path}") { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"), Headers = { Authorization = auth } };
+    HttpRequestMessage Request(string path, JsonNode body)
+    {
+        if (body is JsonObject o)
+        {
+            if (Model != "" && o["model"] == null) o["model"] = Model;
+            // Fields only llama-server understands. Other servers may reject a request that carries them.
+            if (!Engines.HasSlots(Family)) foreach (var k in new[] { "cache_prompt", "timings_per_token", "return_progress", "chat_template_kwargs", "grammar" }) o.Remove(k);
+        }
+        return Create(path, body);
+    }
+    HttpRequestMessage Create(string path, JsonNode body) =>
+        new(HttpMethod.Post, $"{baseUrl}{path}") { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"), Headers = { Authorization = auth } };
     static readonly Regex HitLine = new(@"llama_moe_cache: .*hits = (\d+), misses = (\d+) ", RegexOptions.Compiled);
 
+    // What a running engine was started with, so a settings change can be told from no change.
+    public static string SignatureFor(Dictionary<string, string> v, string engineDir, string slotDir)
+    {
+        if (Engines.Of(v) == Family.External) return "external\n" + Engines.ServerUrl(v) + "\n" + v.GetValueOrDefault("remoteModel", "").Trim();
+        var (args, env) = Settings.Command(v, slotDir);
+        return SignatureOf(Path.Combine(engineDir, "llama-server.exe"), args, env);
+    }
     public static string SignatureOf(string exe, List<string> args, Dictionary<string, string> env) =>
         exe + "\n" + string.Join("\n", args) + "\n" + string.Join("\n", env.OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value));
 
@@ -186,12 +210,16 @@ public sealed class Engine
     {
         Stop();
         StopReason = null;
+        Family = Engines.Of(v);
+        if (Family == Family.External) return await Connect(v, cancel);
+        Model = "";
         var exe = Path.Combine(engineDir, "llama-server.exe");
         var bad = Settings.Validate(v);
-        if (!File.Exists(exe)) bad.Add($"No llama-server.exe in {engineDir}.");
+        if (!File.Exists(exe)) bad.Add($"No llama-server.exe in {engineDir}. Choose the folder of your llama.cpp build under Settings > Engine folder.");
         if (!File.Exists(v.GetValueOrDefault("model"))) bad.Add("The model file was not found. Pick it in Settings.");
         if (bad.Count > 0) return bad;
         port = int.Parse(v.GetValueOrDefault("port", "8177"));
+        baseUrl = $"http://127.0.0.1:{port}";
         auth = v.GetValueOrDefault("apiKey", "").Trim() is { Length: > 0 } key ? new AuthenticationHeaderValue("Bearer", key) : null;
         var limits = Limits.From(v);
         bad = Safety.Preflight(Memory.Read(), limits, v, OtherEngines());
@@ -236,7 +264,7 @@ public sealed class Engine
             try
             {
                 using var quick = new CancellationTokenSource(1500);
-                using var r = await Http.GetAsync($"http://127.0.0.1:{port}/health", quick.Token);
+                using var r = await Http.GetAsync($"{baseUrl}/health", quick.Token);
                 if (r.IsSuccessStatusCode && process == proc) { watchdog.Loading = false; Set(State.Ready); return new(); }
             }
             catch (HttpRequestException) { }
@@ -244,7 +272,38 @@ public sealed class Engine
             await Task.Delay(1000, CancellationToken.None);
         }
         Stop();
-        return new() { "The model did not finish loading in 10 minutes. On this PC that usually means the engine folder needs an antivirus exclusion (see Engine folder in Settings)." };
+        return new() { "The model did not finish loading in 10 minutes. That usually means the engine folder needs an antivirus exclusion (see Engine folder in Settings)." };
+    }
+
+    // A server that is already running: nothing is started or watched, only checked and talked to.
+    async Task<List<string>> Connect(Dictionary<string, string> v, CancellationToken cancel)
+    {
+        var bad = Settings.Validate(v);
+        if (bad.Count > 0) return bad;
+        baseUrl = Engines.ServerUrl(v);
+        Model = v.GetValueOrDefault("remoteModel", "").Trim();
+        auth = v.GetValueOrDefault("apiKey", "").Trim() is { Length: > 0 } key ? new AuthenticationHeaderValue("Bearer", key) : null;
+        Set(State.Loading);
+        try
+        {
+            using var quick = new CancellationTokenSource(8000);
+            using var link = CancellationTokenSource.CreateLinkedTokenSource(quick.Token, cancel);
+            using var request = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/v1/models") { Headers = { Authorization = auth } };
+            using var r = await Http.SendAsync(request, link.Token);
+            if (!r.IsSuccessStatusCode) { Set(State.Off); return new() { $"The server at {baseUrl} answered HTTP {(int)r.StatusCode}." + (r.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden ? " It may need an API key (Settings > Server and extras)." : "") }; }
+            var ids = new List<string>();
+            try { ids = JsonNode.Parse(await r.Content.ReadAsStringAsync(cancel))?["data"]?.AsArray().Select(m => (string)m["id"]).Where(x => x != null).ToList() ?? ids; } catch { }
+            if (Model != "" && ids.Count > 0 && !ids.Any(i => i == Model || i == Model + ":latest"))
+            { Set(State.Off); return new() { $"The server has no model called \"{Model}\". It lists: {string.Join(", ", ids.Take(8))}{(ids.Count > 8 ? ", ..." : "")}." }; }
+            if (Model == "" && ids.Count == 1) Model = ids[0];
+            if (Model == "" && ids.Count > 1) { Set(State.Off); return new() { $"The server has several models ({string.Join(", ", ids.Take(8))}). Enter the one to use under Settings > Model name on the server." }; }
+        }
+        catch (OperationCanceledException) { Set(State.Off); return new() { cancel.IsCancellationRequested ? "Connecting was cancelled." : $"No answer from {baseUrl} within 8 seconds. Is the server running?" }; }
+        catch (HttpRequestException e) { Set(State.Off); return new() { $"Could not reach {baseUrl}: {e.Message}. Start the server first." }; }
+        external = true;
+        Signature = "external\n" + baseUrl + "\n" + v.GetValueOrDefault("remoteModel", "").Trim();
+        Set(State.Ready);
+        return new();
     }
 
     string LastError() { lock (tail) return string.Join("\n", tail.Where(l => Regex.IsMatch(l, "error|fail|OutOfDevice|alloc", RegexOptions.IgnoreCase)).TakeLast(3)); }
@@ -252,6 +311,7 @@ public sealed class Engine
 
     public void Stop()
     {
+        if (external) { external = false; Signature = null; Set(State.Off); return; }
         var p = process;
         if (p == null) return;
         StopReason ??= "";
@@ -303,6 +363,12 @@ public sealed class Engine
     // The token ids the server will see for these messages (template included).
     public async Task<List<int>> Tokens(JsonArray messages, bool think, CancellationToken cancel)
     {
+        if (!Engines.HasSlots(Family))
+        {
+            // Other servers cannot count tokens. About 3.5 characters per token, rounded up so the context check errs on the safe side.
+            int chars = messages.Sum(m => (m["content"] as JsonValue)?.ToString().Length ?? m["content"]?.ToJsonString().Length ?? 0);
+            return new List<int>(new int[(int)Math.Ceiling(chars / 3.5) + 4 * messages.Count]);
+        }
         var t = await Post("/apply-template", new JsonObject { ["messages"] = messages.DeepClone(), ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = think } }, cancel);
         var k = await Post("/tokenize", new JsonObject { ["content"] = (string)t["prompt"], ["add_special"] = true, ["parse_special"] = true }, cancel);
         return k["tokens"].AsArray().Select(x => (int)x).ToList();

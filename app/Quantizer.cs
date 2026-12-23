@@ -9,7 +9,7 @@ namespace CruxDesk;
 public static class Quantizer
 {
     public static readonly string[] Types = { "Q4_K_M", "Q4_K_S", "Q5_K_M", "Q6_K", "Q8_0", "Q3_K_M", "IQ4_XS", "IQ3_XS", "IQ3_XXS", "IQ2_M", "IQ2_S", "IQ2_XS", "IQ2_XXS" };
-    public static string Tool(string name) => Path.Combine(App.Root, "engine", name + ".exe");
+    public static string Tool(string name, string engineDir = null) => Path.Combine(string.IsNullOrEmpty(engineDir) ? Path.Combine(App.Root, "engine") : engineDir, name + ".exe");
 
     // One "tensor-name=type" per line. Names may be patterns, as llama-quantize reads them.
     public static List<string> Rules(string text)

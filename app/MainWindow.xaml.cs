@@ -186,6 +186,7 @@ public partial class MainWindow : Window
         {
             var (args, env) = Settings.Command(values, SlotDir);
             var problems = Settings.Validate(values);
+            if (Engines.Of(values) == Family.External) { ShowText("What Load model will do", "Nothing is started. The app connects to the server at " + Engines.ServerUrl(values) + " and chats with it through the OpenAI-compatible API.\n\n" + string.Join("\n", problems)); return; }
             ShowText("What Load model will run", (problems.Count > 0 ? "Fix first:\n" + string.Join("\n", problems) + "\n\n" : "") +
                 string.Join("\n", env.Select(p => $"$env:{p.Key} = '{p.Value}'")) + $"\n\n& '{Path.Combine(EngineDir, "llama-server.exe")}' `\n  " +
                 string.Join(" ", args.Select((a, i) => i > 0 && args[i - 1] == "--api-key" ? "YOUR_KEY" : a.Contains(' ') ? $"'{a}'" : a)));
@@ -444,8 +445,7 @@ public partial class MainWindow : Window
 
     bool NeedsReload()
     {
-        var (args, env) = Settings.Command(values, SlotDir);
-        return engine.Status == Engine.State.Ready && engine.Signature != Engine.SignatureOf(Path.Combine(EngineDir, "llama-server.exe"), args, env);
+        return engine.Status == Engine.State.Ready && engine.Signature != Engine.SignatureFor(values, EngineDir, SlotDir);
     }
 
     async Task Send(bool regenerate = false)
@@ -510,7 +510,7 @@ public partial class MainWindow : Window
             }
             }
             Build();
-            if (images > 0 && v["mmproj"] == "") throw new Exception("This chat has images, so it needs the image support file (mmproj).");
+            if (images > 0 && v["mmproj"] == "" && Engines.Launches(engine.Family)) throw new Exception("This chat has images, so it needs the image support file (mmproj).");
 
             bool think = v["thinking"] == "true";
             // shortcut: pictures cannot be counted before sending, so 1500 tokens are set aside for each
@@ -544,9 +544,9 @@ public partial class MainWindow : Window
             var chatFile = Snapshots.ChatFile(identity, c.Id);
             try
             {
-                if (int.TryParse(v["chunk"], out var chunk) && chunk > 0 && user.Files != null && images == 0)
+                if (Engines.HasSlots(engine.Family) && int.TryParse(v["chunk"], out var chunk) && chunk > 0 && user.Files != null && images == 0)
                     await Snapshots.Prefill(engine, SlotDir, identity, tokens, chunk, s => status.Text = s, cancel);
-                else if (v["chatSnapshot"] == "true" && slotOwner != c.Id && File.Exists(Path.Combine(SlotDir, chatFile)))
+                else if (Engines.HasSlots(engine.Family) && v["chatSnapshot"] == "true" && slotOwner != c.Id && File.Exists(Path.Combine(SlotDir, chatFile)))
                 { status.Text = "Restoring this chat"; await Snapshots.Slot(engine, "restore", chatFile, cancel); }
             }
             catch (Exception e) when (e is not OperationCanceledException) { reply.Note = "Snapshot skipped: " + e.Message + ". "; }
@@ -615,7 +615,7 @@ public partial class MainWindow : Window
             else if (int.TryParse(v["ctx"], out var limit) && (await engine.Tokens(messages, think, cancel)).Count + 256 > limit) throw new Exception("The tool results filled the context. Start a new chat or raise the context size.");
             }
 
-            if (v["chatSnapshot"] == "true")
+            if (Engines.HasSlots(engine.Family) && v["chatSnapshot"] == "true")
                 try
                 {
                     status.Text = "Saving a snapshot";
@@ -657,7 +657,7 @@ public partial class MainWindow : Window
         var m = Memory.Read();
         stats["ram"].Text = $"{m.FreeGiB:0.0} / {m.TotalGiB:0} GB";
         stats["ram"].SetResourceReference(TextBlock.ForegroundProperty, m.FreeGiB < 2 ? "Neg" : "T1");
-        stats["vram"].Text = m.VramGiB < 0 ? "unknown" : $"{m.VramGiB:0.00} / 8 GB";
+        stats["vram"].Text = m.VramGiB < 0 ? "unknown" : Specs.VramGiB > 0 ? $"{m.VramGiB:0.00} / {Specs.VramGiB:0.#} GB" : $"{m.VramGiB:0.00} GB";
         if (!On("cacheStats")) stats["expert"].Text = "off";
     }
 
@@ -772,13 +772,28 @@ public partial class MainWindow : Window
         filling = true;
         foreach (var r in rows) r.Fill();
         filling = false;
+        ApplyEngine();
         ShowProfileState();
+    }
+
+    // Shows only the settings the chosen engine understands, and hides a drop-down when nothing in it applies.
+    void ApplyEngine()
+    {
+        var family = Engines.Of(values);
+        foreach (var r in rows) r.Row.Visibility = Engines.Supports(r.Setting, family) ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var (name, group) in groups)
+        {
+            bool Any(bool typical) => rows.Any(r => r.Setting.Group == name && r.Row.Visibility == Visibility.Visible && Settings.Typical.Contains(r.Setting.Key) == typical);
+            group.Visibility = Any(true) || Any(false) ? Visibility.Visible : Visibility.Collapsed;
+            if (advanced.TryGetValue(name, out var more)) more.Visibility = Any(false) ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     void Set(string key, string value)
     {
         if (filling) return;
         values[key] = value;
+        if (key == "engineKind") ApplyEngine();
         ShowProfileState(); SavePrefs(); UpdateStatus();
     }
 

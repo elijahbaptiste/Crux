@@ -1,6 +1,6 @@
 # CruxDesk
 
-A desktop app for running local models with the CruxVK engine, a Vulkan build of llama.cpp aimed at older AMD cards such as the RX Vega 56.
+A desktop app for running local models on Windows. It works with the CruxVK engine (a Vulkan build of llama.cpp aimed at older AMD cards such as the RX Vega 56), with any other llama.cpp build, and with servers you already run such as Ollama or LM Studio.
 C# and WPF: native Windows controls, no web view, no NuGet packages.
 
 CruxDesk has not yet been run with a real model and this engine build. Its checks use a stand-in engine.
@@ -9,8 +9,9 @@ CruxDesk has not yet been run with a real model and this engine build. Its check
 
 - **Chat:** markdown replies, edit, regenerate and branch. PDF, Office, text and image attachments, keyword folder search, and tools that ask before changing anything.
 - **Models:** find the GGUF files on your PC or download them from Hugging Face.
+- **Engines:** CruxVK, a llama.cpp build of your choice, or a server that is already running. The Settings page shows only the options the chosen engine understands (see below).
 - **Settings:** the engine's options and optimizations, saved as named profiles. Grouped in drop-downs, with niche options under Advanced. Export and import share a profile; an imported one can only change speed and reply settings.
-- **Safety:** RAM and video memory are checked before loading, and a watchdog stops the engine if memory runs low.
+- **Safety:** RAM and video memory are checked before loading, and a watchdog stops the engine if memory runs low. The limits scale from your RAM and graphics card unless you set them.
 - **Performance:** writing speed, memory use and pauses for each reply.
 - **Optimize:**
   - Auto-tuner: tries settings one at a time and saves a faster set that still answers correctly.
@@ -25,18 +26,27 @@ CruxDesk has not yet been run with a real model and this engine build. Its check
 ## Requirements
 
 - Windows 10 or 11, 64-bit.
-- A graphics card with a Vulkan driver. The memory limits and readouts assume 8 GB of video memory.
+- A graphics card the engine supports (CruxVK needs a Vulkan driver), or a CPU-only llama.cpp build. The app reads your card's memory from Windows and scales its limits to it.
 - To build: the .NET 10 SDK. A release zip includes .NET and needs no install.
 - For PDF attachments: `pdftotext`, which comes with Git for Windows.
 - Model files (GGUF). None are included.
 
 ## Setup
 
-The engine is not in this repository. Put a `llama-server` build and its DLLs in `app\engine\` (or choose a folder under Settings > Engine folder). The app is written for the CruxVK build, whose source is not published here yet; other builds may reject some settings.
+The engine is not in this repository. Put a `llama-server` build and its DLLs in `app\engine\` (or choose a folder under Settings > Engine folder), then pick the matching **Engine** under Settings > Model and memory.
+
+| Engine setting | What it is | What the app does |
+|---|---|---|
+| CruxVK | The build this app was made for. Its source is not published here yet. | Every setting, plus the Auto-tuner, Experts and Timeline tools. |
+| llama.cpp or a fork | A `llama-server.exe` you downloaded: the official Vulkan, CUDA, HIP or CPU builds, or a fork such as ik_llama.cpp. | Starts and watches it, with the options stock llama.cpp has. CruxVK-only options (expert cache, Vulkan kernel tuning, adaptive speculation, document checkpoints) are hidden. Anything else goes in Extra engine options. Chat snapshots, Quantize and Quality guard work. |
+| A server that is already running | Ollama, LM Studio, KoboldCpp, vLLM, or anything with an OpenAI-compatible `/v1` API. | Only chats with it. Enter its address and the model name; load the model in that program first. No memory watchdog, snapshots, token counts or load options: the app estimates length from text, and the server decides how the model is loaded. |
+
+Defaults are generic: threads, expert placement and the prompt cache are left to the engine, and the safety limits are worked out from your hardware. Under Profiles, "CruxVK: RX Vega 56 8 GB, original tuning" has the values the developer's own PC uses.
+Ollama and the other servers listen on their own ports, so the Server address setting replaces the app's port. Different llama.cpp releases drop and rename flags; if a build refuses to start, "Show command" under Settings shows what the app ran.
 
 Optional, for two Optimize tabs:
 
-- **Quantize:** `llama-quantize.exe` and `llama-imatrix.exe` in `app\engine\`.
+- **Quantize:** `llama-quantize.exe` and `llama-imatrix.exe` in the engine folder.
 - **Timeline:** an engine build with timing hooks in `app\engine-timeline\`. It writes its timings to the file named by `CRUXVK_TIMELINE`.
 
 Then, from the `app` folder:

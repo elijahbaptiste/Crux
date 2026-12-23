@@ -17,6 +17,7 @@ public class OptimizeWindow : Window
         Title = "Optimize"; Width = 760; Height = 600; WindowStartupLocation = WindowStartupLocation.CenterOwner;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); FontSize = 14;
         var tabs = this.tabs;
+        string ModelKey() => Engines.Of(values) == Family.External ? "remote:" + values.GetValueOrDefault("remoteModel", "") : values["model"];
         TextBox Page(string header, string intro, string empty, params UIElement[] controls)
         {
             var bar = new WrapPanel { Margin = new Thickness(0, 12, 0, 12) };
@@ -93,7 +94,7 @@ public class OptimizeWindow : Window
                     last = await Quality.Run(engine, cancel);
                 }
                 finally { engine.Stop(); }
-                var reference = Store.Load<Dictionary<string, List<Answer>>>(file).GetValueOrDefault(values["model"]);
+                var reference = Store.Load<Dictionary<string, List<Answer>>>(file).GetValueOrDefault(ModelKey());
                 var (ok, summary) = Quality.Compare(last, reference?.Count == last.Count ? reference : null);
                 result.Text = (ok ? "PASSED: " : "WORSE: ") + summary + "\n\n" + string.Join("\n", Quality.Cases.Select((c, i) => $"{(last[i].Passed ? "ok  " : "no  ")} {c.Name}: {last[i].Text}")) +
                     (reference == null ? "\n\nNo reference saved for this model yet." : "");
@@ -102,7 +103,7 @@ public class OptimizeWindow : Window
         };
         keep.Click += (_, _) =>
         {
-            var all = Store.Load<Dictionary<string, List<Answer>>>(file); all[values["model"]] = last; Store.Save(file, all);
+            var all = Store.Load<Dictionary<string, List<Answer>>>(file); all[ModelKey()] = last; Store.Save(file, all);
             keep.IsEnabled = false; result.AppendText("\n\nSaved as the reference for this model.");
         };
 
@@ -177,7 +178,7 @@ public class OptimizeWindow : Window
         Task Job(Button go, bool dry) => Busy(go, halt, Print, async cancel =>
         {
             log.Clear();
-            await Quantizer.Make(Quantizer.Tool("llama-quantize"), source.Text.Trim(), target.Text.Trim(), (string)type.SelectedItem, matrix.Text.Trim(), rules.Text, dry, Print, cancel, again.IsChecked == true);
+            await Quantizer.Make(Quantizer.Tool("llama-quantize", engineDir), source.Text.Trim(), target.Text.Trim(), (string)type.SelectedItem, matrix.Text.Trim(), rules.Text, dry, Print, cancel, again.IsChecked == true);
             Print(dry ? "Estimate only. Nothing was written." : "Done. Add it under Models to use it.");
         });
         estimate.Click += async (_, _) => await Job(estimate, true);
@@ -192,7 +193,7 @@ public class OptimizeWindow : Window
                 var text = Path.Combine(App.Data, "imatrix-text.txt");
                 File.WriteAllText(text, Quantizer.ChatText(Store.Load<List<Chat>>(Path.Combine(App.Data, "chats.json"))));
                 var made = Path.Combine(App.Data, $"imatrix-{Path.GetFileNameWithoutExtension(source.Text.Trim())}.gguf");
-                await Quantizer.Imatrix(Quantizer.Tool("llama-imatrix"), source.Text.Trim(), text, made, Print, cancel);
+                await Quantizer.Imatrix(Quantizer.Tool("llama-imatrix", engineDir), source.Text.Trim(), text, made, Print, cancel);
                 matrix.Text = made; Print("Done. The matrix is filled in above.");
             });
         };
@@ -219,6 +220,22 @@ public class OptimizeWindow : Window
             recorded = recorded.Skip(recorded.Count / 2).ToList();
             Redraw(); times.Text = Timeline.Summary(recorded);
         });
+
+        // Tools that change or read settings only the CruxVK build has are switched off for other engines, with the reason shown.
+        var family = Engines.Of(values);
+        foreach (TabItem t in tabs.Items)
+        {
+            var why = (string)t.Header switch
+            {
+                "Auto-tuner" or "Experts" or "Timeline" when family != Family.Crux => "This tool needs the CruxVK engine: it changes or reads settings that other engines do not have.",
+                "Quantize" when family == Family.External => "Quantizing needs llama-quantize from a llama.cpp build. Choose the engine \"llama.cpp\" and its folder under Settings.",
+                _ => null,
+            };
+            if (why == null || t.Content is not DockPanel panel) continue;
+            var note = new TextBlock { Text = why, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12), FontWeight = FontWeights.SemiBold };
+            DockPanel.SetDock(note, Dock.Top);
+            t.Content = new StackPanel { Margin = new Thickness(16), Children = { note, new Border { Child = panel, IsEnabled = false, Opacity = 0.5, Height = 400 } } };
+        }
 
         var root = new Grid(); root.SetResourceReference(Panel.BackgroundProperty, "Bg");
         root.Children.Add(tabs); Content = root;
