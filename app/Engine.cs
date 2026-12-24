@@ -154,8 +154,15 @@ public sealed class Watchdog
     }
 }
 
+// Which program an external server is. Ollama and LM Studio can be told to unload the model and, for LM Studio, to reload it with new settings.
+public enum Server { Generic, Ollama, LmStudio }
+
 public sealed class Engine
 {
+    public Server ServerKind { get; private set; }
+    CancellationTokenSource abort = new(); // cancelled when the memory guard stops an external server, so replies in flight end
+    int guardGeneration;
+
     public enum State { Off, Loading, Ready }
     public State Status { get; private set; } = State.Off;
     public string Signature { get; private set; } // what the running engine was started with
@@ -227,7 +234,9 @@ public sealed class Engine
         if (IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == port)) bad.Add($"Port {port} is already in use. Change it in Settings.");
         if (bad.Count > 0) return bad;
 
+        if (Family == Family.LlamaCpp) await Task.Run(() => Engines.Probe(exe));
         var (args, env) = Settings.Command(v, snapshotDir);
+        if (Engines.Skipped.Count > 0 && Family == Family.LlamaCpp) Log?.Invoke("CruxDesk left out options this build does not accept: " + string.Join(", ", Engines.Skipped));
         if (args.Contains("--slot-save-path")) Directory.CreateDirectory(snapshotDir);
         var info = new ProcessStartInfo(exe) { WorkingDirectory = engineDir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
         foreach (var a in args) info.ArgumentList.Add(a);
@@ -300,10 +309,105 @@ public sealed class Engine
         }
         catch (OperationCanceledException) { Set(State.Off); return new() { cancel.IsCancellationRequested ? "Connecting was cancelled." : $"No answer from {baseUrl} within 8 seconds. Is the server running?" }; }
         catch (HttpRequestException e) { Set(State.Off); return new() { $"Could not reach {baseUrl}: {e.Message}. Start the server first." }; }
+        ServerKind = await Detect(cancel);
+        if (ServerKind == Server.LmStudio && Remote.Any(k => v.GetValueOrDefault(k, "").Trim() != ""))
+            if (await ApplyRemote(v, cancel) is { } failed) { Set(State.Off); return new() { failed }; }
         external = true;
+        abort = new CancellationTokenSource();
+        Guard(Limits.From(v));
         Signature = "external\n" + baseUrl + "\n" + v.GetValueOrDefault("remoteModel", "").Trim();
         Set(State.Ready);
         return new();
+    }
+
+    public static readonly string[] Remote = { "remoteBatch", "remoteFlash", "remoteKvGpu", "remoteGpuLayers" };
+
+    async Task<Server> Detect(CancellationToken cancel)
+    {
+        async Task<bool> Get(string path, string must)
+        {
+            try
+            {
+                using var quick = new CancellationTokenSource(3000);
+                using var link = CancellationTokenSource.CreateLinkedTokenSource(quick.Token, cancel);
+                using var request = new HttpRequestMessage(HttpMethod.Get, baseUrl + path) { Headers = { Authorization = auth } };
+                using var r = await Http.SendAsync(request, link.Token);
+                return r.IsSuccessStatusCode && (must == null || (await r.Content.ReadAsStringAsync(link.Token)).Contains(must));
+            }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { return false; }
+        }
+        if (await Get("/api/version", "\"version\"")) return Server.Ollama;
+        if (await Get("/api/v1/models", "\"models\"")) return Server.LmStudio;
+        return Server.Generic;
+    }
+
+    // Asks Ollama or LM Studio to drop the model from memory. Returns null when it did, otherwise why not.
+    public async Task<string> Unload()
+    {
+        try
+        {
+            using var quick = new CancellationTokenSource(15000);
+            (string path, JsonObject body) = ServerKind switch
+            {
+                Server.Ollama => ("/api/generate", new JsonObject { ["model"] = Model, ["keep_alive"] = 0 }),
+                Server.LmStudio => ("/api/v1/models/unload", new JsonObject { ["instance_id"] = Model }),
+                _ => (null, null),
+            };
+            if (path == null) return "This server has no way to unload a model from outside.";
+            using var request = Create(path, body);
+            using var r = await Http.SendAsync(request, quick.Token);
+            return r.IsSuccessStatusCode ? null : $"HTTP {(int)r.StatusCode}";
+        }
+        catch (Exception e) { return e.Message; }
+    }
+
+    // LM Studio only: reload the model with the load settings from the profile. Returns null on success, otherwise the reason.
+    public async Task<string> ApplyRemote(Dictionary<string, string> v, CancellationToken cancel)
+    {
+        if (ServerKind != Server.LmStudio) return null;
+        if (Model == "") return "Enter the model name under Settings so it can be loaded with your settings.";
+        string T(string k) => v.GetValueOrDefault(k, "").Trim();
+        var body = new JsonObject { ["model"] = Model, ["echo_load_config"] = true };
+        if (long.TryParse(T("ctx"), out var ctx) && ctx > 0) body["context_length"] = ctx;
+        if (long.TryParse(T("remoteBatch"), out var batch) && batch > 0) body["eval_batch_size"] = batch;
+        if (T("remoteFlash") is "on" or "off") body["flash_attention"] = T("remoteFlash") == "on";
+        if (T("remoteKvGpu") is "on" or "off") body["offload_kv_cache_to_gpu"] = T("remoteKvGpu") == "on";
+        await Unload(); // a model that is not loaded gives an error, which is fine
+        try
+        {
+            using var request = Create("/api/v1/models/load", body);
+            using var r = await Http.SendAsync(request, cancel);
+            return r.IsSuccessStatusCode ? null : "LM Studio would not load the model: " + ErrorText(await r.Content.ReadAsStringAsync(cancel), (int)r.StatusCode);
+        }
+        catch (HttpRequestException e) { return "LM Studio would not load the model: " + e.Message; }
+    }
+
+    // The protection that stands in for the process watchdog: watch memory, and on a breach end replies, ask the server to unload, and report.
+    void Guard(Limits limits)
+    {
+        int mine = Interlocked.Increment(ref guardGeneration);
+        new Thread(() =>
+        {
+            try
+            {
+                while (external && guardGeneration == mine)
+                {
+                    var why = Safety.Breach(Memory.Read(), limits, false);
+                    if (why != null)
+                    {
+                        why = why.Replace("so the model was stopped", "so the app stopped using it");
+                        abort.Cancel();
+                        var failed = ServerKind == Server.Generic ? "This server cannot be told to unload the model, so it may still hold the memory. Close it or unload the model there." : null;
+                        failed ??= Unload().GetAwaiter().GetResult() is { } err ? $"Asking {ServerKind} to unload the model failed ({err}). Unload it there." : $"{ServerKind} was asked to unload the model; this can take a few seconds.";
+                        StopReason = why + " " + failed;
+                        external = false; Signature = null; Set(State.Off);
+                        return;
+                    }
+                    Thread.Sleep(500);
+                }
+            }
+            catch { }
+        }) { IsBackground = true, Priority = ThreadPriority.AboveNormal }.Start();
     }
 
     string LastError() { lock (tail) return string.Join("\n", tail.Where(l => Regex.IsMatch(l, "error|fail|OutOfDevice|alloc", RegexOptions.IgnoreCase)).TakeLast(3)); }
@@ -311,7 +415,7 @@ public sealed class Engine
 
     public void Stop()
     {
-        if (external) { external = false; Signature = null; Set(State.Off); return; }
+        if (external) { external = false; Interlocked.Increment(ref guardGeneration); Signature = null; Set(State.Off); return; }
         var p = process;
         if (p == null) return;
         StopReason ??= "";
@@ -330,6 +434,8 @@ public sealed class Engine
     // ---- HTTP ----
     public async Task<JsonNode> Post(string path, JsonNode body, CancellationToken cancel)
     {
+        using var link = CancellationTokenSource.CreateLinkedTokenSource(cancel, abort.Token);
+        cancel = link.Token;
         using var request = Request(path, body);
         using var r = await Http.SendAsync(request, cancel);
         var text = await r.Content.ReadAsStringAsync(cancel);
@@ -345,6 +451,8 @@ public sealed class Engine
     // Streams one reply. Cancelling closes the connection, which makes the server stop generating.
     public async Task Stream(JsonObject body, Action<JsonNode> onChunk, CancellationToken cancel)
     {
+        using var link = CancellationTokenSource.CreateLinkedTokenSource(cancel, abort.Token);
+        cancel = link.Token;
         using var request = Request("/v1/chat/completions", body);
         using var r = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel);
         if (!r.IsSuccessStatusCode) throw new Exception(ErrorText(await r.Content.ReadAsStringAsync(cancel), (int)r.StatusCode));
@@ -358,6 +466,40 @@ public sealed class Engine
             if (j["error"] != null) throw new Exception((string)j["error"]["message"] ?? "engine error");
             onChunk(j);
         }
+    }
+
+    // One reply with its speed measured from the outside, for servers that report no timings: prompt speed from the wait for the first
+    // token, reply speed from the rest. Token counts come from the server's usage report when it sends one.
+    public async Task<(string Text, int PromptTokens, double PromptPerSecond, double ReplyPerSecond)> Timed(JsonObject body, CancellationToken cancel)
+    {
+        body["stream"] = true; body["stream_options"] = new JsonObject { ["include_usage"] = true };
+        var text = new StringBuilder(); int pieces = 0, promptTokens = 0, outTokens = 0;
+        var clock = Stopwatch.StartNew(); double first = -1;
+        await Stream(body, j =>
+        {
+            var d = j["choices"]?.AsArray().FirstOrDefault()?["delta"];
+            var piece = (string)d?["content"]; var thought = (string)d?["reasoning_content"];
+            if (piece != null || thought != null) { if (first < 0) first = clock.Elapsed.TotalSeconds; pieces++; text.Append(piece); }
+            if (j["usage"] is { } u) { promptTokens = (int?)u["prompt_tokens"] ?? 0; outTokens = (int?)u["completion_tokens"] ?? 0; }
+        }, cancel);
+        double total = clock.Elapsed.TotalSeconds;
+        if (promptTokens == 0) promptTokens = (int)Math.Ceiling(body["messages"].ToJsonString().Length / 3.5);
+        int made = outTokens > 0 ? outTokens : pieces;
+        return (text.ToString(), promptTokens, first > 0 ? promptTokens / first : 0, made > 1 && total > first && first > 0 ? (made - 1) / (total - first) : 0);
+    }
+
+    // Ollama's own chat endpoint, which accepts load options (num_ctx, num_batch, num_gpu) with each request and reports exact timings.
+    public async Task<(string Text, int PromptTokens, double PromptPerSecond, double ReplyPerSecond)> OllamaChat(string prompt, int max, JsonObject options, CancellationToken cancel)
+    {
+        var opts = options == null ? new JsonObject() : (JsonObject)options.DeepClone();
+        opts["temperature"] = 0; opts["seed"] = 1; opts["num_predict"] = max;
+        var j = await Post("/api/chat", new JsonObject
+        {
+            ["model"] = Model, ["stream"] = false, ["think"] = false, ["options"] = opts,
+            ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = prompt }),
+        }, cancel);
+        double Rate(string count, string ns) => (double?)j[ns] is > 0 and var d ? (double?)j[count] / (d / 1e9) ?? 0 : 0;
+        return (((string)j["message"]?["content"] ?? "").Trim(), (int?)j["prompt_eval_count"] ?? 0, Rate("prompt_eval_count", "prompt_eval_duration"), Rate("eval_count", "eval_duration"));
     }
 
     // The token ids the server will see for these messages (template included).

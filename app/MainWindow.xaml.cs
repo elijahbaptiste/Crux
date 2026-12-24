@@ -186,7 +186,8 @@ public partial class MainWindow : Window
         {
             var (args, env) = Settings.Command(values, SlotDir);
             var problems = Settings.Validate(values);
-            if (Engines.Of(values) == Family.External) { ShowText("What Load model will do", "Nothing is started. The app connects to the server at " + Engines.ServerUrl(values) + " and chats with it through the OpenAI-compatible API.\n\n" + string.Join("\n", problems)); return; }
+            if (Engines.Of(values) == Family.External) { ShowText("What Load model will do", "Nothing is started. The app connects to the server at " + Engines.ServerUrl(values) + " and chats with it through the OpenAI-compatible API.\n\n" + Engines.Describe(Family.External, engine.ServerKind) + "\n\n" + string.Join("\n", problems)); return; }
+            if (Engines.Of(values) == Family.LlamaCpp && Engines.Skipped.Count > 0) problems = problems.Append("Left off, because this build does not list them: " + string.Join(", ", Engines.Skipped)).ToList();
             ShowText("What Load model will run", (problems.Count > 0 ? "Fix first:\n" + string.Join("\n", problems) + "\n\n" : "") +
                 string.Join("\n", env.Select(p => $"$env:{p.Key} = '{p.Value}'")) + $"\n\n& '{Path.Combine(EngineDir, "llama-server.exe")}' `\n  " +
                 string.Join(" ", args.Select((a, i) => i > 0 && args[i - 1] == "--api-key" ? "YOUR_KEY" : a.Contains(' ') ? $"'{a}'" : a)));

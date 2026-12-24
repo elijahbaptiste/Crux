@@ -1,3 +1,4 @@
+using System.IO;
 using Microsoft.Win32;
 
 namespace CruxDesk;
@@ -44,7 +45,7 @@ public static class Engines
     public static bool Supports(Setting s, Family f)
     {
         if (s.Key is "engineKind") return true;
-        if (s.Key is "serverUrl" or "remoteModel") return f == Family.External;
+        if (s.Key is "serverUrl" or "remoteModel" or "remoteBatch" or "remoteFlash" or "remoteKvGpu" or "remoteGpuLayers") return f == Family.External;
         switch (f)
         {
             case Family.Crux: return true;
@@ -62,6 +63,49 @@ public static class Engines
         if (u.EndsWith("/v1")) u = u[..^3];
         return u;
     }
+
+    // What the app can do for each engine, in plain words.
+    public static string Describe(Family f, Server k) => f switch
+    {
+        Family.Crux => "Memory protection: full. The app starts the engine, watches RAM and graphics memory, and stops it. Tuner: all settings.",
+        Family.LlamaCpp => "Memory protection: full, because the app starts the engine and can stop it. Tuner: batch sizes and threads (options this build accepts); the CruxVK-only settings are skipped.",
+        _ => k switch
+        {
+            Server.LmStudio => "Memory protection: when memory runs low the app ends its reply and asks LM Studio to unload the model. That can take seconds, so a sudden spike may still get through. Tuner: batch size, flash attention and KV cache placement, by reloading the model. Context size is yours to set.",
+            Server.Ollama => "Memory protection: when memory runs low the app ends its reply and asks Ollama to unload the model. That can take seconds. Tuner: batch size and GPU layers, as test requests; the result is a recommendation. Flash attention and KV cache type are set when Ollama starts.",
+            _ => "Memory protection: when memory runs low the app ends its reply and warns you. It cannot unload this server's model. Tuner: speed measurement only.",
+        },
+    };
+
+    // ---- which options this llama-server build accepts
+    // Read from its --help, so an option a build does not have is left off the command line instead of stopping it from starting.
+    public static HashSet<string> Flags { get; set; }
+    public static List<string> Skipped { get; } = new();
+    static string probed;
+
+    public static void Probe(string exe)
+    {
+        var stamp = exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks;
+        if (stamp == probed) return;
+        Flags = null; probed = stamp;
+        try
+        {
+            var info = new System.Diagnostics.ProcessStartInfo(exe, "--help") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(exe) };
+            using var p = System.Diagnostics.Process.Start(info);
+            var text = new System.Text.StringBuilder();
+            p.OutputDataReceived += (_, e) => { lock (text) text.AppendLine(e.Data); };
+            p.ErrorDataReceived += (_, e) => { lock (text) text.AppendLine(e.Data); };
+            p.BeginOutputReadLine(); p.BeginErrorReadLine();
+            if (!p.WaitForExit(15000)) { try { p.Kill(true); } catch { } return; }
+            p.WaitForExit();
+            string all; lock (text) all = text.ToString();
+            var found = System.Text.RegularExpressions.Regex.Matches(all, @"(?<![\w-])(--?[A-Za-z][\w-]*)").Select(m => m.Groups[1].Value).ToHashSet();
+            if (found.Count >= 30) Flags = found; // a help text with fewer options is not one this can rely on
+        }
+        catch { }
+    }
+
+    public static bool Accepts(string flag) => Flags == null || Flags.Contains(flag);
 
     // The executable the app starts, or null when it starts none.
     public static string Exe(Family f) => Launches(f) ? "llama-server.exe" : null;

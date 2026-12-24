@@ -25,6 +25,10 @@ public static class Settings
         new("engineKind", "Model and memory", "Engine", Kind.Choice, "cruxvk", "CruxVK is the build that comes with the app and offers every setting. A llama.cpp build you downloaded (CUDA, HIP, Vulkan, CPU, or a fork such as ik_llama.cpp) is started by the app too, with the options it understands. A server that is already running, such as Ollama or LM Studio, is only chatted with: the app cannot load models into it or watch its memory.", Choices: Engines.All.Select(e => e.Id).ToArray()),
         new("serverUrl", "Model and memory", "Server address", Kind.Text, "http://127.0.0.1:11434", "Where the running server listens. Ollama: http://127.0.0.1:11434. LM Studio: http://127.0.0.1:1234. KoboldCpp: http://127.0.0.1:5001."),
         new("remoteModel", "Model and memory", "Model name on the server", Kind.Text, "", "The name the server knows the model by, for example qwen3:8b in Ollama. Load it in the server first. Empty uses whatever the server has loaded."),
+        new("remoteBatch", "Model and memory", "Batch size on the server", Kind.Int, "", "LM Studio: loads the model with this evaluation batch size. Ollama: used by the tuner's test requests only (num_batch); the app cannot make Ollama keep it for chats. Empty leaves it to the server.", Untested),
+        new("remoteFlash", "Model and memory", "Flash attention on the server", Kind.Choice, "", "LM Studio only: loads the model with flash attention on or off. Ollama sets this when it starts (OLLAMA_FLASH_ATTENTION), not here.", Untested, Choices: new[] { "", "on", "off" }),
+        new("remoteKvGpu", "Model and memory", "KV cache on the graphics card (server)", Kind.Choice, "", "LM Studio only: where the chat memory lives. Ollama sets its cache type when it starts (OLLAMA_KV_CACHE_TYPE), not here.", Untested, Choices: new[] { "", "on", "off" }),
+        new("remoteGpuLayers", "Model and memory", "Layers on the graphics card (server)", Kind.Int, "", "Ollama: used by the tuner's test requests only (num_gpu). 99 asks for all layers.", Untested),
         new("model", "Model and memory", "Model file (GGUF)", Kind.File, "", "The model to load. For split models pick part 1.", Flag: "-m"),
         new("engineDir", "Model and memory", "Engine folder", Kind.Folder, "", "Folder with llama-server.exe. Empty uses the bundled engine. If loading stalls with an engine in a new folder, antivirus is a likely cause: add an exclusion for the folder."),
         new("ctx", "Context", "Context size (tokens)", Kind.Int, "32768", "How much the model can see at once. Bigger needs more memory.", Proven, "-c"),
@@ -366,9 +370,12 @@ public static class Settings
         var args = new List<string>(); var env = new Dictionary<string, string>();
         var family = Engines.Of(v);
         if (family == Family.External) return (args, env); // nothing is started
+        if (family != Family.Crux) Engines.Skipped.Clear();
         foreach (var s in All.Where(t => Engines.Supports(t, family)))
         {
             var x = Get(s);
+            // a stock build may not know an option: leave it off and say so, rather than let the server refuse to start
+            if (family == Family.LlamaCpp && s.Flag != null && !(s.Kind == Kind.Bool ? x != "true" : x == "") && !Engines.Accepts(s.Flag)) { if (!Engines.Skipped.Contains(s.Flag)) Engines.Skipped.Add(s.Flag); continue; }
             if (s.Kind == Kind.Bool)
             {
                 if (x != "true") continue;

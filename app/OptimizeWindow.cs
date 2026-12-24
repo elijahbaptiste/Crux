@@ -43,7 +43,7 @@ public class OptimizeWindow : Window
         // ---- auto-tuner
         var thorough = new CheckBox { Content = "Thorough (adds untested settings, measures each 3 times; leave it overnight)", VerticalAlignment = VerticalAlignment.Center };
         var start = Main("Start tuning"); var stop = Button("Stop"); stop.IsEnabled = false;
-        var tuneLog = Page("Auto-tuner", "Loads the model again and again with one setting changed, measures it, and keeps what is faster and still answers correctly. The result is saved as a new profile. Close other programs first. This uses the graphics card the whole time.", "Each try and its result appears here", start, stop, thorough);
+        var tuneLog = Page("Auto-tuner", Engines.Describe(Engines.Of(values), engine.ServerKind) + "\n\nLoads the model again and again with one setting changed, measures it, and keeps what is faster and still answers correctly. The result is saved as a new profile. Close other programs first. This uses the graphics card the whole time.", "Each try and its result appears here", start, stop, thorough);
         void Say(string line) => Dispatcher.Invoke(() => { tuneLog.AppendText(line + "\n"); tuneLog.ScrollToEnd(); });
         stop.Click += (_, _) => work?.Cancel();
         start.Click += async (_, _) =>
@@ -227,7 +227,7 @@ public class OptimizeWindow : Window
         {
             var why = (string)t.Header switch
             {
-                "Auto-tuner" or "Experts" or "Timeline" when family != Family.Crux => "This tool needs the CruxVK engine: it changes or reads settings that other engines do not have.",
+                "Experts" or "Timeline" when family != Family.Crux => "This tool needs the CruxVK engine: it changes or reads settings that other engines do not have.",
                 "Quantize" when family == Family.External => "Quantizing needs llama-quantize from a llama.cpp build. Choose the engine \"llama.cpp\" and its folder under Settings.",
                 _ => null,
             };

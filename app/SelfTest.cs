@@ -167,6 +167,12 @@ static class SelfTest
             Check(gLine.Contains(" -c 32768 ") && gLine.Contains(" --jinja ") && !gLine.Contains("-ncmoe") && !gLine.Contains(" -t ") && !gLine.Contains("-ot "), "generic profile passes no PC-specific tuning");
             Check(!gLine.Contains("--moe-cache") && !gLine.Contains("--reasoning") && !gLine.Contains(" -lm ") && gEnv.Count == 0, "llama.cpp mode leaves out CruxVK-only flags and variables");
             Check(Settings.Validate(generic).Count == 0, "the generic profile is valid for llama.cpp");
+            Engines.Flags = new HashSet<string>(new[] { "-c", "-b", "-ub", "-ngl", "-fa" }.Concat(Enumerable.Range(0, 40).Select(i => "--x" + i)));
+            var narrow = new Dictionary<string, string>(generic) { ["threads"] = "4" };
+            var nLine = " " + string.Join(" ", Settings.Command(narrow, @"C:\slots").Args) + " ";
+            Check(!nLine.Contains(" -t ") && nLine.Contains(" -c 32768 ") && Engines.Skipped.Contains("-t"), "an option the build does not list is left off and reported");
+            Engines.Flags = null; Engines.Skipped.Clear();
+            Check(Engines.Describe(Family.External, Server.Ollama).Contains("unload") && Engines.Describe(Family.External, Server.Generic).Contains("cannot unload"), "each engine's protection is described");
             var outside = new Dictionary<string, string>(generic) { ["engineKind"] = "external", ["serverUrl"] = "" };
             Check(Settings.Command(outside, @"C:\slots").Args.Count == 0 && Settings.Validate(outside).Count == 1, "external mode starts nothing and needs a server address");
             outside["serverUrl"] = "http://127.0.0.1:11434/v1/"; Check(Settings.Validate(outside).Count == 0 && Engines.ServerUrl(outside) == "http://127.0.0.1:11434", "a /v1 server address is accepted and trimmed");

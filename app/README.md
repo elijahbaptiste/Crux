@@ -41,6 +41,18 @@ The engine is not in this repository. Put a `llama-server` build and its DLLs in
 | llama.cpp or a fork | A `llama-server.exe` you downloaded: the official Vulkan, CUDA, HIP or CPU builds, or a fork such as ik_llama.cpp. | Starts and watches it, with the options stock llama.cpp has. CruxVK-only options (expert cache, Vulkan kernel tuning, adaptive speculation, document checkpoints) are hidden. Anything else goes in Extra engine options. Chat snapshots, Quantize and Quality guard work. |
 | A server that is already running | Ollama, LM Studio, KoboldCpp, vLLM, or anything with an OpenAI-compatible `/v1` API. | Only chats with it. Enter its address and the model name; load the model in that program first. No memory watchdog, snapshots, token counts or load options: the app estimates length from text, and the server decides how the model is loaded. |
 
+What is protected and tunable for each engine:
+
+| | Low-memory protection | Auto-tuner |
+|---|---|---|
+| CruxVK | The app starts the engine, watches RAM and video memory, and stops it. | All settings. |
+| llama.cpp | Same: the app can stop the process. | Batch sizes and threads. Options the build does not list in `--help` are left off the command line and reported. |
+| LM Studio | The app ends its reply and asks LM Studio to unload the model. This can take seconds, so a sudden spike may still get through. | Batch size, flash attention and KV cache placement, by reloading the model through LM Studio's API. Context size and expert count are left alone. |
+| Ollama | The app ends its reply and asks Ollama to unload the model. Same delay. | Batch size and GPU layers, sent as options with test requests. The result is a recommendation (for a Modelfile): Ollama does not keep them for chats. Flash attention and KV cache type are set when Ollama starts. |
+| Other servers | The app ends its reply and warns you. It cannot free the server's memory. | Speed measurement only. |
+
+The Ollama and LM Studio calls come from their documentation and have not been run against the real programs yet.
+
 Defaults are generic: threads, expert placement and the prompt cache are left to the engine, and the safety limits are worked out from your hardware. Under Profiles, "CruxVK: RX Vega 56 8 GB, original tuning" has the values the developer's own PC uses.
 Ollama and the other servers listen on their own ports, so the Server address setting replaces the app's port. Different llama.cpp releases drop and rename flags; if a build refuses to start, "Show command" under Settings shows what the app ran.
 

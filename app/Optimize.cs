@@ -28,8 +28,17 @@ public static class Quality
         ("code reading", "What does this Python print: print(sum(range(5))) ? Reply with only the number.", "10"),
     };
 
-    public static async Task<Answer> Ask(Engine e, string prompt, string expect, int max, CancellationToken cancel)
+    public static async Task<Answer> Ask(Engine e, string prompt, string expect, int max, CancellationToken cancel, JsonObject ollamaOptions = null)
     {
+        if (!Engines.HasSlots(e.Family))
+        {
+            // Not llama-server: no timings in the reply. Ollama reports them on its own endpoint; others are timed from the outside.
+            var (said, n, pps, rps) = e.ServerKind == Server.Ollama
+                ? await e.OllamaChat(prompt, max, ollamaOptions, cancel)
+                : await e.Timed(new JsonObject { ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = prompt }), ["temperature"] = 0, ["seed"] = 1, ["max_tokens"] = max }, cancel);
+            var reply = said.Trim();
+            return new(reply, expect == null || Regex.IsMatch(reply, $@"(?<![\w-]){Regex.Escape(expect)}(?![\w-])", RegexOptions.IgnoreCase), n, pps, rps);
+        }
         var j = await e.Post("/v1/chat/completions", new JsonObject
         {
             ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = prompt }),
@@ -42,10 +51,10 @@ public static class Quality
             (int?)t?["prompt_n"] ?? 0, (double?)t?["prompt_per_second"] ?? 0, (double?)t?["predicted_per_second"] ?? 0);
     }
 
-    public static async Task<List<Answer>> Run(Engine e, CancellationToken cancel)
+    public static async Task<List<Answer>> Run(Engine e, CancellationToken cancel, JsonObject ollamaOptions = null)
     {
         var answers = new List<Answer>();
-        foreach (var c in Cases) answers.Add(await Ask(e, c.Prompt, c.Expect, 24, cancel));
+        foreach (var c in Cases) answers.Add(await Ask(e, c.Prompt, c.Expect, 24, cancel, ollamaOptions));
         return answers;
     }
 
@@ -79,6 +88,30 @@ public sealed class Tuner
         ("Direct I/O for experts", new[] { "directIo" }, new[] { new[] { "" }, new[] { "1" } }, true),
         ("In-graph lookup", new[] { "inGraph" }, new[] { new[] { "" }, new[] { "0" } }, true),
     };
+
+    // What can be changed on a running server, per server. The app reloads (LM Studio) or passes options with each test request (Ollama).
+    static readonly (string Name, string[] Keys, string[][] Options, bool ThoroughOnly)[] LmStudioKnobs =
+    {
+        ("Batch size", new[] { "remoteBatch" }, new[] { new[] { "256" }, new[] { "512" }, new[] { "1024" }, new[] { "2048" } }, false),
+        ("Flash attention", new[] { "remoteFlash" }, new[] { new[] { "on" }, new[] { "off" } }, false),
+        ("KV cache on the graphics card", new[] { "remoteKvGpu" }, new[] { new[] { "on" }, new[] { "off" } }, false),
+    };
+    static readonly (string Name, string[] Keys, string[][] Options, bool ThoroughOnly)[] OllamaKnobs =
+    {
+        ("Batch size", new[] { "remoteBatch" }, new[] { new[] { "256" }, new[] { "512" }, new[] { "1024" } }, false),
+        ("All layers on the graphics card", new[] { "remoteGpuLayers" }, new[] { new[] { "" }, new[] { "99" } }, true),
+    };
+
+    // The options Ollama gets with each test request.
+    static JsonObject OllamaOptions(Dictionary<string, string> v)
+    {
+        var o = new JsonObject();
+        if (long.TryParse(v.GetValueOrDefault("ctx"), out var c) && c > 0) o["num_ctx"] = c;
+        if (long.TryParse(v.GetValueOrDefault("remoteBatch"), out var b) && b > 0) o["num_batch"] = b;
+        if (long.TryParse(v.GetValueOrDefault("remoteGpuLayers"), out var g) && g >= 0) o["num_gpu"] = g;
+        return o;
+    }
+    static string ModelName(Dictionary<string, string> v) => Engines.Of(v) == Family.External ? v.GetValueOrDefault("remoteModel", "") : v["model"];
 
     // Settings never measured on a real model run only when asked for, so a quick run cannot be the first to try one.
     static bool Untried(string[] keys) => keys.Any(k => Settings.All.First(s => s.Key == k).Status == "Untested");
@@ -119,7 +152,17 @@ public sealed class Tuner
             double bestTime = Seconds(prompt, reply);
             if (bestTime == double.MaxValue) throw new Exception("The engine reported no speed, so there is nothing to compare.");
 
-            foreach (var knob in Knobs.Where(k => thorough || (!k.ThoroughOnly && !Untried(k.Keys))))
+            var family = Engines.Of(start);
+            if (family == Family.External)
+            {
+                await engine.Start(engineDir, start, Path.Combine(data, "slots"), cancel); // connects; Measure reports a failure
+                if (engine.ServerKind == Server.Generic) say("This server cannot be reconfigured from outside, so only the speed is measured. Nothing is tuned.");
+                else if (engine.ServerKind == Server.Ollama) say("Ollama: each test request carries the options. Ollama only keeps them for requests that carry them, so use the result to write a Modelfile (PARAMETER lines) rather than expecting chats to change. Flash attention and KV cache type are set when Ollama starts; set OLLAMA_FLASH_ATTENTION and OLLAMA_KV_CACHE_TYPE yourself and rerun.");
+                else say("LM Studio: the model is unloaded and loaded again with each setting.");
+            }
+            var knobs = (family == Family.External ? (engine.ServerKind switch { Server.LmStudio => LmStudioKnobs, Server.Ollama => OllamaKnobs, _ => Array.Empty<(string Name, string[] Keys, string[][] Options, bool ThoroughOnly)>() }) : Knobs)
+                .Where(k => k.Keys.All(key => Engines.Supports(Settings.All.First(s => s.Key == key), family)));
+            foreach (var knob in knobs.Where(k => thorough || (!k.ThoroughOnly && !Untried(k.Keys))))
                 foreach (var option in knob.Options)
                 {
                     cancel.ThrowIfCancellationRequested();
@@ -128,7 +171,7 @@ public sealed class Tuner
                     for (int i = 0; i < knob.Keys.Length; i++) next[knob.Keys[i]] = option[i];
                     var change = $"{knob.Name} = {(option[0] == "" ? "default" : option[0])}";
                     if (Settings.Validate(next).Count > 0) continue;
-                    var mark = $"{next["model"]}|{next["ctx"]}|{change}";
+                    var mark = $"{ModelName(next)}|{next["ctx"]}|{change}";
                     if (unsafeList.Contains(mark)) { say($"{change}: skipped, it did not finish last time."); continue; }
 
                     Directory.CreateDirectory(data); File.WriteAllText(Running, mark);
@@ -149,6 +192,8 @@ public sealed class Tuner
         }
         finally
         {
+            if (Engines.Of(start) == Family.External && engine.ServerKind == Server.LmStudio && engine.Status == Engine.State.Ready)
+                try { if (await engine.ApplyRemote(best, CancellationToken.None) is { } err) say("Could not load the best settings back: " + err); else say("The model is loaded with the best settings."); } catch { }
             engine.Stop();
             if (File.Exists(Running)) File.Delete(Running); // cancelled, not crashed
             SetThreadExecutionState(0x80000000);
@@ -159,7 +204,7 @@ public sealed class Tuner
     void Record(Dictionary<string, string> v, string change, double prompt, double reply, string outcome)
     {
         var all = History(data);
-        all.Add(new(DateTime.Now, v["model"], change, Math.Round(prompt, 1), Math.Round(reply, 2), outcome));
+        all.Add(new(DateTime.Now, ModelName(v), change, Math.Round(prompt, 1), Math.Round(reply, 2), outcome));
         Store.Save(Results, all.TakeLast(500).ToList());
         say($"{change}: {(prompt > 0 ? $"reads {prompt:0} tok/s, writes {reply:0.0} tok/s, " : "")}{outcome}");
     }
@@ -168,27 +213,38 @@ public sealed class Tuner
     async Task<(double Prompt, double Reply, List<Answer> Answers, string Why)> Measure(Dictionary<string, string> values, int runs, List<Answer> reference, double toBeat, CancellationToken cancel)
     {
         var v = new Dictionary<string, string>(values) { ["chatSnapshot"] = "false", ["chunk"] = "0", ["parallel"] = "1" };
+        var remote = Engines.Of(v) == Family.External;
+        JsonObject options = remote && engine.ServerKind == Server.Ollama ? OllamaOptions(v) : null;
         try
         {
+            if (remote)
+            {
+                // the server stays running; LM Studio is reloaded with the settings under test, Ollama gets them with each request
+                if (engine.Status != Engine.State.Ready) { var gone = await engine.Start(engineDir, v, Path.Combine(data, "slots"), cancel); if (gone.Count > 0) return (0, 0, null, string.Join(" ", gone)); }
+                if (await engine.ApplyRemote(v, cancel) is { } refused) return (0, 0, null, refused);
+            }
+            else
+            {
             engine.Stop();
             // the previous engine's memory takes a moment to come back
             for (int i = 0; i < 30 && Safety.Preflight(Memory.Read(), Limits.From(v), v, Engine.OtherEngines()).Count > 0; i++) await Task.Delay(1000, cancel);
             var problems = await engine.Start(engineDir, v, Path.Combine(data, "slots"), cancel);
             cancel.ThrowIfCancellationRequested();
             if (problems.Count > 0) return (0, 0, null, string.Join(" ", problems));
+            }
             var prompt = new List<double>(); var reply = new List<double>();
             // the first request after a load builds shaders and fills the expert cache, so it is not counted
-            await Quality.Ask(engine, "Warm-up.\n" + Quality.Cases[0].Prompt, null, 8, cancel);
+            await Quality.Ask(engine, "Warm-up.\n" + Quality.Cases[0].Prompt, null, 8, cancel, options);
             for (int i = 0; i < runs; i++)
             {
                 // a different first line each time, so nothing is reused from the run before
-                var read = await Quality.Ask(engine, $"Run {i}.\n" + Quality.Cases[0].Prompt, null, 8, cancel);
-                var write = await Quality.Ask(engine, $"Run {i}. Describe a lighthouse in about 200 words.", null, 128, cancel);
+                var read = await Quality.Ask(engine, $"Run {i}.\n" + Quality.Cases[0].Prompt, null, 8, cancel, options);
+                var write = await Quality.Ask(engine, $"Run {i}. Describe a lighthouse in about 200 words.", null, 128, cancel, options);
                 prompt.Add(read.PromptPerSecond); reply.Add(write.ReplyPerSecond);
             }
             double Middle(List<double> x) => x.Order().ElementAt((x.Count - 1) / 2); // of two, the slower
             var (p, r) = (Middle(prompt), Middle(reply));
-            var answers = reference == null || Seconds(p, r) < toBeat ? await Quality.Run(engine, cancel) : null;
+            var answers = reference == null || Seconds(p, r) < toBeat ? await Quality.Run(engine, cancel, options) : null;
             return (p, r, answers, null);
         }
         catch (Exception e) when (!cancel.IsCancellationRequested) { return (0, 0, null, engine.StopReason is { Length: > 0 } why ? why : e.Message); }
