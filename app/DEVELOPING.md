@@ -141,3 +141,20 @@ GitHub runs all of these on Windows for every push to `cruxdesk-release` and eve
 | User tests | `dotnet test tests\CruxDesk.UserTests -c Release` | Stories driven through the app's window. Close CruxDesk first and leave the mouse and keyboard alone. |
 
 `tests\CruxDesk.Tests\Golden` holds the expected default settings and built-in command lines. When you change one on purpose, set `CRUXDESK_WRITE_GOLDEN` to that folder, run the regression tests once, and commit the difference.
+
+## Test types
+
+| Type | Where | When |
+| --- | --- | --- |
+| Smoke | `Category=Smoke` | First on every push. Everything else waits for it. |
+| Unit | `Category=Regression` | Every push |
+| Integration | `Category=System` | Every push |
+| Contract | `Category=Contract` | Every push, against live Hugging Face and GitHub too |
+| User interface and lifecycle | `CruxDesk.UserTests` | Every push |
+| Visual regression | `Category=Visual`, baselines in `Golden/screens.txt` | Every push |
+| Network, security, accessibility | Categories of the same names | Every push |
+| Stress and soak | `Category=Stress` | Every push for 1 minute, weekly for 30 |
+| Compatibility | Windows Server 2022 and 2025 | Every push |
+
+The nightly and weekly schedules start only once the workflow is on the default branch.
+Usability and acceptance testing need people and are not automated.

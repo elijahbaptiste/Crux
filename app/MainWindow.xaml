@@ -25,7 +25,7 @@
                     <Button x:Name="UpdateButton" Style="{StaticResource Nav}" Tag="&#xE896;" Content="Check for updates"/>
                     <CheckBox x:Name="UpdateAtStart" Content="Check when I open the app" FontSize="12" Margin="8,4,0,0"/>
                 </StackPanel>
-                <ListBox x:Name="ChatList" ItemContainerStyle="{StaticResource ChatRow}" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                <ListBox x:Name="ChatList" AutomationProperties.Name="Chats" ItemContainerStyle="{StaticResource ChatRow}" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
             </DockPanel>
         </Border>
 
@@ -35,7 +35,7 @@
                     <DockPanel>
                         <Button DockPanel.Dock="Right" x:Name="LoadButton" Style="{StaticResource Primary}" Content="Load model" MinWidth="120"/>
                         <Button DockPanel.Dock="Right" x:Name="LogButton" Content="Engine log" Margin="0,0,8,0"/>
-                        <ComboBox DockPanel.Dock="Right" x:Name="TopProfile" Width="240" Margin="0,0,8,0" ToolTip="Settings profile"/>
+                        <ComboBox DockPanel.Dock="Right" x:Name="TopProfile" AutomationProperties.Name="Profile" Width="240" Margin="0,0,8,0" ToolTip="Settings profile"/>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Ellipse x:Name="Lamp" Width="9" Height="9" Margin="0,0,8,0"/>
                             <TextBlock x:Name="StatusText" Foreground="{DynamicResource T2}" TextTrimming="CharacterEllipsis"/>
@@ -47,7 +47,7 @@
             <Border DockPanel.Dock="Top" x:Name="Warning" Visibility="Collapsed" BorderBrush="{DynamicResource Neg}" BorderThickness="0,0,0,2" Padding="24,12">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" x:Name="WarningClose" Content="Dismiss" VerticalAlignment="Top"/>
-                    <TextBox x:Name="WarningText" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource T1}"/>
+                    <TextBox x:Name="WarningText" AutomationProperties.Name="Warning" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource T1}"/>
                 </DockPanel>
             </Border>
 
@@ -58,7 +58,7 @@
                         <Button DockPanel.Dock="Right" x:Name="SendButton" Style="{StaticResource Primary}" Content="Send" MinWidth="72" VerticalAlignment="Bottom"/>
                         <Button DockPanel.Dock="Right" x:Name="StopButton" Content="Stop (Esc)" MinWidth="74" Margin="0,0,8,0" VerticalAlignment="Bottom" Visibility="Collapsed"/>
                         <Button DockPanel.Dock="Left" x:Name="AttachButton" Content="Add file" VerticalAlignment="Bottom" Margin="0,0,8,0"/>
-                        <TextBox x:Name="Input" AcceptsReturn="False" TextWrapping="Wrap" MaxHeight="200" VerticalScrollBarVisibility="Auto" BorderThickness="0" Background="Transparent" AllowDrop="True" Margin="0,0,8,0"/>
+                        <TextBox x:Name="Input" AutomationProperties.Name="Message" AcceptsReturn="False" TextWrapping="Wrap" MaxHeight="200" VerticalScrollBarVisibility="Auto" BorderThickness="0" Background="Transparent" AllowDrop="True" Margin="0,0,8,0"/>
                     </DockPanel>
                 </Border>
                 <TextBlock Text="Enter to send, Shift+Enter for a new line. Drop files (text, PDF, Office, images) anywhere in the window" HorizontalAlignment="Center" FontSize="12" Margin="0,8,0,0" Foreground="{DynamicResource T3}"/>
@@ -76,12 +76,12 @@
                         <Button DockPanel.Dock="Right" x:Name="CloseSettings" Content="Close"/>
                         <TextBlock Text="Settings" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource T1}"/>
                     </DockPanel>
-                    <ComboBox x:Name="ProfileBox" Margin="0,12,0,8"/>
+                    <ComboBox x:Name="ProfileBox" AutomationProperties.Name="Saved profiles" Margin="0,12,0,8"/>
                     <DockPanel>
                         <Button DockPanel.Dock="Right" x:Name="DeleteProfile" Content="Delete" Margin="6,0,0,0"/>
                         <Button DockPanel.Dock="Right" x:Name="SaveProfile" Content="Save as" Margin="6,0,0,0"/>
                         <TextBlock DockPanel.Dock="Left" Text="Name" VerticalAlignment="Center" Width="44" Foreground="{DynamicResource T3}"/>
-                        <TextBox x:Name="ProfileName" ToolTip="Name for this profile"/>
+                        <TextBox x:Name="ProfileName" AutomationProperties.Name="Profile name" ToolTip="Name for this profile"/>
                     </DockPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                         <Button x:Name="ExportProfile" Content="Export" ToolTip="Save this profile's speed and reply settings to a file you can share" Margin="0,0,6,0"/>
@@ -90,7 +90,7 @@
                     <DockPanel Margin="0,8,0,0">
                         <Button DockPanel.Dock="Right" x:Name="ShowCommand" Content="Show command" Margin="6,0,0,0"/>
                         <TextBlock DockPanel.Dock="Left" Text="Find" VerticalAlignment="Center" Width="44" Foreground="{DynamicResource T3}"/>
-                        <TextBox x:Name="Search" ToolTip="Find a setting"/>
+                        <TextBox x:Name="Search" AutomationProperties.Name="Find a setting" ToolTip="Find a setting"/>
                     </DockPanel>
                     <TextBlock x:Name="ProfileState" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource T3}"/>
                 </StackPanel>

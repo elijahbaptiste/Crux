@@ -251,6 +251,12 @@ public sealed class Desk : IDisposable {
     );
   }
 
+  public void Kill() {
+    _app.Kill();
+    Until(() => _app.HasExited, "the app is gone", 30);
+    _app = null;
+  }
+
   public void Close() {
     if (_app == null) {
       return;

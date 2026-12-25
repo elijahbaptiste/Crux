@@ -6,6 +6,9 @@ on:
     branches: [ cruxdesk-release ]
   pull_request:
     paths: [ 'app/**', '.github/workflows/cruxdesk-checks.yml' ]
+  schedule:
+    - cron: '0 7 * * *'
+    - cron: '0 8 * * 0'
 
 concurrency:
   group: cruxdesk-checks-${{ github.ref }}
@@ -15,7 +18,29 @@ permissions:
   contents: read
 
 jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        run: dotnet build tests\CruxDesk.Tests -c Release
+      - name: Smoke tests
+        if: success() || failure()
+        run: >
+          dotnet test tests\CruxDesk.Tests -c Release --no-build --filter "Category=Smoke"
+          --logger "trx;LogFileName=smoke.trx" --logger "console;verbosity=normal"
+          --blame-hang-timeout 45m --results-directory results
+
   checks:
+    needs: smoke
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -72,6 +97,7 @@ jobs:
           if-no-files-found: ignore
 
   tests:
+    needs: smoke
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -90,6 +116,42 @@ jobs:
       - name: System tests
         if: success() || failure()
         run: dotnet test tests\CruxDesk.Tests -c Release --no-build --filter Category=System --logger "trx;LogFileName=system.trx" --logger "console;verbosity=normal" --blame-hang-timeout 5m --results-directory results
+      - name: Contract tests
+        if: success() || failure()
+        run: >
+          dotnet test tests\CruxDesk.Tests -c Release --no-build --filter "Category=Contract"
+          --logger "trx;LogFileName=contract.trx" --logger "console;verbosity=normal"
+          --blame-hang-timeout 45m --results-directory results
+      - name: Network failure tests
+        if: success() || failure()
+        run: >
+          dotnet test tests\CruxDesk.Tests -c Release --no-build --filter "Category=Network"
+          --logger "trx;LogFileName=network.trx" --logger "console;verbosity=normal"
+          --blame-hang-timeout 45m --results-directory results
+      - name: Security tests
+        if: success() || failure()
+        run: >
+          dotnet test tests\CruxDesk.Tests -c Release --no-build --filter "Category=Security"
+          --logger "trx;LogFileName=security.trx" --logger "console;verbosity=normal"
+          --blame-hang-timeout 45m --results-directory results
+      - name: Contrast tests
+        if: success() || failure()
+        run: >
+          dotnet test tests\CruxDesk.Tests -c Release --no-build --filter "Category=Accessibility"
+          --logger "trx;LogFileName=contrast.trx" --logger "console;verbosity=normal"
+          --blame-hang-timeout 45m --results-directory results
+      - name: Known vulnerable packages
+        if: success() || failure()
+        run: |
+          $projects = 'CruxDesk.csproj', 'tests\CruxDesk.Tests', 'tests\CruxDesk.UserTests'
+          foreach ($project in $projects) {
+            dotnet restore $project
+            $found = dotnet list $project package --vulnerable --include-transitive
+            $found
+            if ($found -match 'has the following vulnerable packages') {
+              throw "$project uses a vulnerable package."
+            }
+          }
       - name: Keep the results and screen pictures
         if: always()
         uses: actions/upload-artifact@v6
@@ -101,6 +163,7 @@ jobs:
           if-no-files-found: ignore
 
   user-tests:
+    needs: smoke
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -125,3 +188,84 @@ jobs:
             app/results
             app/user-test-failures
           if-no-files-found: ignore
+
+  visual:
+    needs: smoke
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        run: dotnet build tests\CruxDesk.Tests -c Release
+      - name: Visual regression tests
+        if: success() || failure()
+        run: >
+          dotnet test tests\CruxDesk.Tests -c Release --no-build --filter "Category=Visual"
+          --logger "trx;LogFileName=visual.trx" --logger "console;verbosity=normal"
+          --blame-hang-timeout 45m --results-directory results
+      - name: Screen fingerprints
+        if: always()
+        run: Get-Content results\visual-actual.txt -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: cruxdesk-visual-results
+          path: app/results
+          if-no-files-found: ignore
+
+  stress:
+    needs: smoke
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        run: dotnet build tests\CruxDesk.Tests -c Release
+      - name: Stress and soak tests
+        if: success() || failure()
+        env:
+          CRUXDESK_SOAK_SECONDS: ${{ github.event.schedule == '0 8 * * 0' && '1800' || '60' }}
+        run: >
+          dotnet test tests\CruxDesk.Tests -c Release --no-build --filter "Category=Stress"
+          --logger "trx;LogFileName=stress.trx" --logger "console;verbosity=normal"
+          --blame-hang-timeout 45m --results-directory results
+
+  compatibility:
+    needs: smoke
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ windows-2022, windows-2025 ]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        run: dotnet build tests\CruxDesk.Tests -c Release
+      - name: Start and engine tests
+        if: success() || failure()
+        run: >
+          dotnet test tests\CruxDesk.Tests -c Release --no-build --filter "Category=Smoke|Category=System"
+          --logger "trx;LogFileName=compatibility.trx" --logger "console;verbosity=normal"
+          --blame-hang-timeout 45m --results-directory results

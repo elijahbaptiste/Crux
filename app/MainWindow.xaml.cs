@@ -740,17 +740,9 @@ public partial class MainWindow : Window {
 #pragma warning disable WPF0001
     Application.Current.ThemeMode = _prefs.Light ? ThemeMode.Light : ThemeMode.Dark;
 #pragma warning restore WPF0001
-    string colors = _prefs.Light
-      ? "Bg0 #F4F4F5 Bg #FAFAFA Card #FFFFFF Raised #F0F0F2 Line #22171717 T1 "
-        + "#171717 T2 #525252 T3 #737373 Accent #E8960C AccentText #9A5B00 Neg "
-        + "#DC2626 Pos #15803D Key #7C3AED"
-      : "Bg0 #0F0F10 Bg #141415 Card #19191B Raised #232325 Line #22EDEDED T1 "
-        + "#EDEDED T2 #A1A1A6 T3 #85858B Accent #F0A73A AccentText #F0A73A Neg "
-        + "#E5484D Pos #4CC38A Key #B79CFF";
-    string[] p = colors.Split(' ');
-    for (int i = 0; i < p.Length; i += 2) {
-      Application.Current.Resources[p[i]] = new SolidColorBrush(
-        (Color)ColorConverter.ConvertFromString(p[i + 1])
+    foreach (var (name, color) in Palette.Colors(_prefs.Light)) {
+      Application.Current.Resources[name] = new SolidColorBrush(
+        (Color)ColorConverter.ConvertFromString(color)
       );
     }
     foreach (
@@ -2059,6 +2051,7 @@ public partial class MainWindow : Window {
 
   ComboBox SettingCombo(Setting s, StackPanel row) {
     var box = new ComboBox { Margin = new Thickness(0, 4, 0, 0) };
+    AutomationProperties.SetName(box, s.Label);
     box.SelectionChanged += (_, _) => {
       if (box.SelectedItem is ComboBoxItem i) {
         Set(s.Key, (string)i.Tag);
@@ -2116,6 +2109,7 @@ public partial class MainWindow : Window {
 
   Action AddInput(Setting s, StackPanel row) {
     var box = new TextBox();
+    AutomationProperties.SetName(box, s.Label);
     if (s.Key == "system") {
       box.AcceptsReturn = true;
       box.TextWrapping = TextWrapping.Wrap;

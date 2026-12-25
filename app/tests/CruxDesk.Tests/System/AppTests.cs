@@ -26,9 +26,6 @@ public class ProgramTests : IDisposable {
       .Concat(Enumerable.Range(0, Settings.Groups.Length).Select(i => "drawer-" + i))
       .Select(n => new object[] { n });
 
-  static string _exe =>
-    Path.Combine(Make.AppFolder, "bin", "Release", "net10.0-windows", "CruxDesk.exe");
-
   public void Dispose() => _rig.Dispose();
 
   [Theory, MemberData(nameof(Screens))]
@@ -73,7 +70,7 @@ public class ProgramTests : IDisposable {
   }
 
   Process Launch(string data, params string[] args) {
-    var info = new ProcessStartInfo(_exe) { UseShellExecute = false };
+    var info = new ProcessStartInfo(Launcher.Exe) { UseShellExecute = false };
     foreach (string a in args) {
       info.ArgumentList.Add(a);
     }
