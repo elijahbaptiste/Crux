@@ -615,6 +615,9 @@ public partial class MainWindow : Window {
       if (name.StartsWith("drawer")) {
         root = await OpenDrawerGroup(NumberIn(name));
       }
+      _stats["ram"].Text = "8.0 / 16 GB";
+      _stats["vram"].Text = "unknown";
+      root.UpdateLayout();
       SavePicture(root, path);
       Close();
     };
@@ -762,6 +765,15 @@ public partial class MainWindow : Window {
       Application.Current.Resources[key] = Application.Current.Resources["Accent"];
     }
   }
+
+  Image Logo(double size) =>
+    new() {
+      Source = (ImageSource)FindResource("Icon"),
+      Width = size,
+      Height = size,
+      HorizontalAlignment = HorizontalAlignment.Left,
+      Margin = new Thickness(0, 0, 0, 12),
+    };
 
   static TextBlock Text(string s, string brush = "T1", double size = 14) {
     var t = new TextBlock {
@@ -949,6 +961,7 @@ public partial class MainWindow : Window {
   void RenderChat() {
     Messages.Children.Clear();
     if (_chat.Messages.Count == 0) {
+      Messages.Children.Add(Logo(64));
       Messages.Children.Add(Text("New chat", "T1", 30));
       Messages.Children.Add(
         Text(

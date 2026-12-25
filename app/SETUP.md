@@ -2,7 +2,7 @@
 
 ## 1. Download
 
-1. Open <https://github.com/elijahbaptiste/cruxvk/releases> and download `CruxDesk.zip` from the newest CruxDesk release. Do not download "Source code".
+1. Open <https://github.com/elijahbaptiste/Crux/releases> and download `CruxDesk.zip` from the newest CruxDesk release. Do not download "Source code".
 2. Right-click the zip, choose **Properties**, tick **Unblock** if you see it, and press **OK**.
 3. Right-click the zip and choose **Extract All**.
 
@@ -18,7 +18,26 @@ This copies the app to your user folder and adds **CruxDesk** to the Start menu.
 
 To try it without installing, double-click `CruxDesk.exe` in the extracted folder instead.
 
-The app is not code-signed. Windows may show "Windows protected your PC". If you downloaded it from the address above, choose **More info**, then **Run anyway**.
+If Windows warns you or blocks the app, see the next section.
+
+## Why Windows may warn you
+
+CruxDesk is not code-signed. A code signature is a certificate that tells Windows who published a program and that the file has not changed since. CruxDesk does not have one yet, and it is new, so Windows has no record of it. The warning means Windows cannot vouch for the file. It does not mean that a virus was found, and it does not prove the file is safe.
+
+Before you run it:
+
+1. Download only from the releases address in step 1.
+2. Check the file. In the folder with the zip, open a terminal and run `Get-FileHash .\CruxDesk.zip`. The result should match the `sha256` value GitHub shows next to `CruxDesk.zip` on the release page. Capital letters do not matter. If it differs, delete the file.
+
+Then:
+
+| What Windows shows | What you can do |
+|---|---|
+| "Windows protected your PC" | Choose **More info**, check that the name is `CruxDesk.exe`, then choose **Run anyway**. |
+| "Smart App Control blocked" the app | Windows 11 cannot allow one blocked app. You can wait for a signed release or [build from the source code yourself](DEVELOPING.md), though Smart App Control may block that too. Turning Smart App Control off lowers protection for every program, so we do not recommend it for this. |
+| Your antivirus removes or quarantines a file | Do not switch the antivirus off. Check the file as above, and report it to us. |
+
+On a work or school PC, ask whoever manages it. Do not try to get around their rules.
 
 ## 3. First start
 

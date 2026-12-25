@@ -5,16 +5,24 @@ namespace CruxDesk.Tests;
 
 [Trait("Category", "Visual")]
 public class VisualTests : IDisposable {
-  const int _wide = 32;
-  const int _high = 20;
+  const int _wide = 160;
+  const int _high = 100;
+  const int _strongGap = 32;
+  const int _strongCellsAllowed = 5;
+  readonly string _data = Path.Combine(Path.GetTempPath(), "cruxdesk-visual");
   readonly TempDir _tmp = new();
 
-  public void Dispose() => _tmp.Dispose();
+  public VisualTests() => Clear();
+
+  public void Dispose() {
+    Clear();
+    _tmp.Dispose();
+  }
 
   [Theory, MemberData(nameof(ProgramTests.Screens), MemberType = typeof(ProgramTests))]
   public void A_screen_looks_as_it_did(string name) {
     string picture = Path.Combine(_tmp.Path, name + ".png");
-    Launcher.Screenshot(_tmp.Dir("data"), picture);
+    Launcher.Screenshot(Directory.CreateDirectory(_data).FullName, picture);
     byte[] now = Fingerprint(picture);
     string results = Directory.CreateDirectory(Path.Combine(Make.AppFolder, "results")).FullName;
     File.AppendAllText(
@@ -29,12 +37,40 @@ public class VisualTests : IDisposable {
       return;
     }
     byte[] before = Convert.FromBase64String(line[(name.Length + 1)..]);
+    string difference = Difference(before, now);
+    Assert.True(difference == null, $"{name} looks different: {difference}");
+  }
+
+  [Theory]
+  [InlineData(0, true)]
+  [InlineData(2, true)]
+  [InlineData(3, false)]
+  public void A_change_the_size_of_a_small_icon_is_noticed(int side, bool same) {
+    byte[] before = new byte[_wide * _high];
+    byte[] now = new byte[_wide * _high];
+    for (int y = 0; y < side; y++) {
+      for (int x = 0; x < side; x++) {
+        now[y * _wide + x] = 160;
+      }
+    }
+    Assert.Equal(same, Difference(before, now) == null);
+  }
+
+  static string Difference(byte[] before, byte[] now) {
+    if (before.Length != now.Length) {
+      return "the saved screen has another size";
+    }
     var gaps = before.Zip(now, (a, b) => Math.Abs(a - b)).ToList();
-    double changed = gaps.Count(g => g > 24) / (double)gaps.Count;
-    Assert.True(
-      before.Length == now.Length && changed <= .04 && gaps.Average() <= 4,
-      $"{name} looks different: {changed:P1} of it changed, average " + $"{gaps.Average():0.0}"
-    );
+    int strong = gaps.Count(g => g > _strongGap);
+    return strong <= _strongCellsAllowed && gaps.Average() <= 4
+      ? null
+      : $"{strong} cells changed strongly, average {gaps.Average():0.0}";
+  }
+
+  void Clear() {
+    if (Directory.Exists(_data)) {
+      Directory.Delete(_data, true);
+    }
   }
 
   static byte[] Fingerprint(string path) {

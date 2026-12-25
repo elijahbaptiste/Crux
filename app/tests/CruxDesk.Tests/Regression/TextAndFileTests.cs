@@ -5,8 +5,7 @@ namespace CruxDesk.Tests;
 
 [Trait("Category", "Regression")]
 public class TextAndFileTests {
-  const string _good =
-    "https://github.com/elijahbaptiste/cruxvk/releases/download/x/CruxDesk.zip";
+  const string _good = "https://github.com/elijahbaptiste/Crux/releases/download/x/CruxDesk.zip";
 
   [Fact]
   public void Compression_removes_padding_and_repeats() {
@@ -146,6 +145,7 @@ public class TextAndFileTests {
     Assert.Equal(new Version(0, 10, 0), Updater.Pick(list, new Version(0, 1, 0)).Version);
     Assert.Null(Updater.Pick(list, new Version(0, 10, 0)));
     Assert.Null(Updater.Pick("[]", new Version(0, 1, 0)));
+    Assert.NotNull(Updater.Pick(list.Replace("/Crux/", "/crux/"), new Version(0, 1, 0)));
   }
 
   [Fact]

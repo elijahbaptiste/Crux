@@ -1,3 +1,5 @@
+<img src="icon.svg" alt="" width="96">
+
 # CruxDesk
 
 CruxDesk is a Windows app for chatting with AI models that run on your own PC. You download a model once, and your chats are processed on your computer instead of by an online service.
@@ -25,6 +27,15 @@ It comes with CruxVK, an engine built on llama.cpp and aimed at older AMD graphi
 
 Follow the [setup guide](SETUP.md).
 
+## If Windows warns you
+
+CruxDesk is not code-signed, so Windows may warn you the first time you open it. If you downloaded it from this repository's releases page:
+
+1. In the "Windows protected your PC" box, choose **More info**.
+2. Check that the name is `CruxDesk.exe`, then choose **Run anyway**.
+
+If Windows says **Smart App Control** blocked it, there is no **Run anyway** button. [The setup guide](SETUP.md#why-windows-may-warn-you) explains that case and how to check your download first.
+
 ## Privacy
 
 CruxDesk has no accounts and no usage tracking. It goes online only to:
@@ -45,9 +56,9 @@ Models can give wrong answers. Check anything important.
 
 ## Help and source
 
-Report problems at <https://github.com/elijahbaptiste/cruxvk/issues>. Include your graphics card, the model, and what the **Engine log** button shows. Remove anything private first.
+Report problems at <https://github.com/elijahbaptiste/Crux/issues>. Include your graphics card, the model, and what the **Engine log** button shows. Remove anything private first.
 
-To build from source or read how it works, see [DEVELOPING.md](DEVELOPING.md).
+To build from source or read how it works, see [DEVELOPING.md](DEVELOPING.md). Changes are listed in [the changelog](CHANGELOG.md). CruxDesk is part of [Crux](../README.md).
 
 ## License
 
