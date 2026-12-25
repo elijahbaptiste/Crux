@@ -22,18 +22,6 @@ public class VisualTests : IDisposable {
   [Theory, MemberData(nameof(ProgramTests.Screens), MemberType = typeof(ProgramTests))]
   public void A_screen_looks_as_it_did(string name) {
     string picture = Path.Combine(_tmp.Path, name + ".png");
-    for (int again = 0; again < 2; again++) {
-      Clear();
-      Launcher.Screenshot(Directory.CreateDirectory(_data).FullName, picture);
-      File.AppendAllText(
-        Path.Combine(
-          Directory.CreateDirectory(Path.Combine(Make.AppFolder, "results")).FullName,
-          "visual-actual.txt"
-        ),
-        $"{name} {Convert.ToBase64String(Fingerprint(picture))}\n"
-      );
-    }
-    Clear();
     Launcher.Screenshot(Directory.CreateDirectory(_data).FullName, picture);
     byte[] now = Fingerprint(picture);
     string results = Directory.CreateDirectory(Path.Combine(Make.AppFolder, "results")).FullName;
