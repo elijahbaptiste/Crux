@@ -83,7 +83,8 @@ public class ChatStories
         d.Send("take your time");
         Desk.Until(() => d.Status == "Answering", "answering", 60);
         d.Click("NewChat");
-        d.Send("second question");
+        d.Type("Input", "second question"); // Send is hidden while a reply is written, so Enter queues the message
+        d.Id("Input").Focus(); d.Key(VirtualKeyShort.RETURN);
         Desk.Until(() => d.Screen(d.Id("Scroll")).Contains("Waiting for the earlier reply"), "the waiting note");
         Assert.DoesNotContain("assistant", d.Saved("second question").ToJsonString());
         d.Click("StopButton");
@@ -193,7 +194,8 @@ public class SafetyStories
     [Fact]
     public void A_dangerous_context_size_is_flagged_and_nothing_is_sent() => Desk.Story("bad-context", d =>
     {
-        Assert.Contains("at least 512", d.Text("ProfileState").Length > 0 ? d.Text("ProfileState") : d.Id("ProfileState").Name);
+        d.Click("OpenSettings");
+        Desk.Until(() => d.Id("ProfileState").Name.Contains("at least 512"), "the problem under the profile");
     }, d => { d.Settings["ctx"] = "100"; });
 
     [Fact]

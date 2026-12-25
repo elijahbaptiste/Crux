@@ -148,9 +148,11 @@ public sealed class Desk : IDisposable
     public List<string> Requests() => File.Exists(Path.Combine(Root, "requests.jsonl")) ? File.ReadAllLines(Path.Combine(Root, "requests.jsonl")).ToList() : new();
 
     // A question box or another window the app opened.
-    public Window Dialog(string title = null) => Get(() => Window.ModalWindows.FirstOrDefault(w => title == null || w.Title.Contains(title))
-        ?? app.GetAllTopLevelWindows(automation).FirstOrDefault(w => title != null && w.Title.Contains(title)), "the window " + title);
-    public bool NoDialog => Window.ModalWindows.Length == 0;
+    public Window Dialog(string title = null) => Get(() => Windows().FirstOrDefault(w => title == null || w.Title.Contains(title)), "the window " + title);
+    Window[] Windows() => Window.ModalWindows
+        .Concat(Window.FindAllChildren(c => c.ByControlType(ControlType.Window)).Select(e => e.AsWindow()))
+        .Concat(app.GetAllTopLevelWindows(automation).Where(w => w.Title != "CruxDesk")).ToArray();
+    public bool NoDialog => Windows().Length == 0;
     public void Answer(string button, string title = null)
     {
         var d = Dialog(title);
