@@ -148,7 +148,31 @@ public sealed class Desk : IDisposable
     public List<string> Requests() => File.Exists(Path.Combine(Root, "requests.jsonl")) ? File.ReadAllLines(Path.Combine(Root, "requests.jsonl")).ToList() : new();
 
     // A question box or another window the app opened.
-    public Window Dialog(string title = null) => Get(() => Windows().FirstOrDefault(w => title == null || w.Title.Contains(title)), "the window " + title);
+    public Window Dialog(string title = null)
+    {
+        try { return Get(() => Windows().FirstOrDefault(w => title == null || w.Title.Contains(title)), "the window " + title); }
+        catch (Xunit.Sdk.XunitException e) { Assert.Fail(e.Message + "\n" + State()); return null; }
+    }
+    string State()
+    {
+        string List(Func<IEnumerable<AutomationElement>> find)
+        {
+            try { return string.Join(" | ", find().Select(x => $"{x.Properties.ControlType.ValueOrDefault} '{x.Properties.Name.ValueOrDefault}' #{x.Properties.AutomationId.ValueOrDefault}")); }
+            catch (Exception x) { return "unreadable: " + x.Message; }
+        }
+        var crash = Path.Combine(Data, "crash.log");
+        return "Top-level: " + List(() => app.GetAllTopLevelWindows(automation)) +
+            "\nThis process on the desktop: " + List(() => automation.GetDesktop().FindAllChildren(c => c.ByProcessId(app.ProcessId))) +
+            "\nWindows inside the main one: " + List(() => Window.FindAllDescendants(c => c.ByControlType(ControlType.Window))) +
+            "\nLog button: " + List(() => Window.FindAllDescendants(c => c.ByAutomationId("LogButton"))) +
+            "\nLog button enabled, offscreen, bounds: " + LogButtonState() +
+            "\nCrash log: " + (File.Exists(crash) ? File.ReadAllText(crash) : "none");
+    }
+    string LogButtonState()
+    {
+        try { var b = Window.FindFirstDescendant(c => c.ByAutomationId("LogButton")); return $"{b.IsEnabled}, {b.IsOffscreen}, {b.BoundingRectangle}, window {Window.BoundingRectangle}"; }
+        catch (Exception x) { return x.Message; }
+    }
     Window[] Windows() => Window.ModalWindows
         .Concat(Window.FindAllChildren(c => c.ByControlType(ControlType.Window)).Select(e => e.AsWindow()))
         .Concat(app.GetAllTopLevelWindows(automation).Where(w => w.Title != "CruxDesk")).ToArray();
