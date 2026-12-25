@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 
@@ -208,6 +209,7 @@ public class EngineWindow : Window {
 
   async Task AddServer() {
     var box = new TextBox { Width = 380, Text = "http://127.0.0.1:" };
+    AutomationProperties.SetName(box, "Server address");
     var ok = new Button {
       Content = "Check and use",
       IsDefault = true,

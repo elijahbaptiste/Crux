@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -105,7 +106,7 @@ public class DashboardWindow : Window {
   }
 
   static TextBox ReplyTable() {
-    return new TextBox {
+    var table = new TextBox {
       IsReadOnly = true,
       Height = 144,
       VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -116,6 +117,8 @@ public class DashboardWindow : Window {
         + "writing. Long or frequent pauses mean memory is running short or "
         + "another program is using the graphics card.",
     };
+    AutomationProperties.SetName(table, "Recent replies");
+    return table;
   }
 
   static void ShowValueOnHover(Meter meter, Plot plot, Func<Sample, double> value) {

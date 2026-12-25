@@ -2382,6 +2382,7 @@ public partial class MainWindow : Window {
       VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
       FontFamily = new FontFamily("Cascadia Mono, Consolas"),
     };
+    AutomationProperties.SetName(box, title);
     var allow = new Button {
       Content = "Allow once",
       Margin = new Thickness(0, 0, 8, 0),
@@ -2447,6 +2448,7 @@ public partial class MainWindow : Window {
       HorizontalAlignment = HorizontalAlignment.Left,
       Margin = new Thickness(0, 10, 0, 0),
     };
+    AutomationProperties.SetName(box, "Graphics memory in GiB");
     var ok = new Button {
       Content = "Save",
       IsDefault = true,
@@ -2556,6 +2558,7 @@ public partial class MainWindow : Window {
       FontFamily = new FontFamily("Cascadia Mono, Consolas"),
       Margin = new Thickness(12),
     };
+    AutomationProperties.SetName(box, title);
     var window = new Window {
       Title = title,
       FontFamily = FontFamily,

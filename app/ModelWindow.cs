@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 
 namespace CruxDesk;
@@ -134,6 +135,7 @@ public class ModelWindow : Window {
     var t = new TextBlock { Text = label, FontSize = 12 };
     t.SetResourceReference(TextBlock.ForegroundProperty, "T3");
     s.Children.Add(t);
+    AutomationProperties.SetName(box, label);
     s.Children.Add(box);
     return s;
   }

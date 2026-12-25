@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -130,6 +131,7 @@ public class OptimizeWindow : Window {
       VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
       FontFamily = new FontFamily("Cascadia Mono, Consolas"),
     };
+    AutomationProperties.SetName(output, header + " results");
     var panel = new DockPanel { Margin = new Thickness(16) };
     DockPanel.SetDock(top, Dock.Top);
     panel.Children.Add(top);
@@ -387,6 +389,9 @@ public class OptimizeWindow : Window {
       }
     );
     foreach (var part in parts) {
+      if (part is TextBox box) {
+        AutomationProperties.SetName(box, label);
+      }
       line.Children.Add(part);
     }
     return line;

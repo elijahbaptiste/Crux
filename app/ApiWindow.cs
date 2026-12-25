@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 
 namespace CruxDesk;
@@ -48,15 +49,15 @@ public class ApiWindow : Window {
         DockPanel.SetDock(copy, Dock.Right);
         line.Children.Add(copy);
       }
-      line.Children.Add(
-        new TextBox {
-          Text = value,
-          IsReadOnly = true,
-          TextWrapping = TextWrapping.Wrap,
-          FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"),
-          FontSize = 13,
-        }
-      );
+      var field = new TextBox {
+        Text = value,
+        IsReadOnly = true,
+        TextWrapping = TextWrapping.Wrap,
+        FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"),
+        FontSize = 13,
+      };
+      AutomationProperties.SetName(field, label);
+      line.Children.Add(field);
       page.Children.Add(line);
     }
     Content = new ScrollViewer {
