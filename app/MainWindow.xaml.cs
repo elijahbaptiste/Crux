@@ -615,6 +615,9 @@ public partial class MainWindow : Window {
       if (name.StartsWith("drawer")) {
         root = await OpenDrawerGroup(NumberIn(name));
       }
+      _stats["ram"].Text = "8.0 / 16 GB";
+      _stats["vram"].Text = "unknown";
+      root.UpdateLayout();
       SavePicture(root, path);
       Close();
     };
