@@ -472,7 +472,7 @@ public partial class MainWindow : Window
     // ---------- hot switch ----------
     Dictionary<string, string> ProfileValues(string name) =>
         saved.TryGetValue(name, out var mine) ? Merge(mine) : Settings.BuiltIn.Where(b => b.Name == name).Select(b => Merge(b.Values)).FirstOrDefault();
-    HotPlan Plan() => HotSwitch.Resolve(values, ProfileValues, HotSwitch.Supported, Limits.From(values));
+    HotPlan Plan() => values.GetValueOrDefault("hsOn") != "true" ? new(false, values, new(), new()) : HotSwitch.Resolve(values, ProfileValues, HotSwitch.Supported, Limits.From(values)); // off: no memory reading on every keystroke
     // What the engine actually runs with: the two profiles combined when hot switch is on and valid, otherwise the profile being edited.
     Dictionary<string, string> Effective() => Plan() is { Active: true, Problems.Count: 0 } p ? new(p.Values) : new(values);
 
@@ -549,16 +549,25 @@ public partial class MainWindow : Window
     {
         var text = queued != null ? queued.Value.User.Content : Input.Text.Trim();
         if (queued == null && !regenerate && text == "" && pending.Count == 0) return;
+        // A message that waited in the queue and cannot be sent is taken back out of its chat, so no question is left without an answer.
+        void Unsend(string why)
+        {
+            if (queued == null) return;
+            var (qc, qm) = queued.Value;
+            qc.Messages.Remove(qm); SaveChats(); ListChats(); if (chat == qc) RenderChat();
+            Notice($"A queued message in \"{qc.Title}\" was not sent and was removed: {why}");
+        }
         var problems = Settings.Validate(values);
-        if (problems.Count > 0) { Warn(string.Join("\n", problems)); return; }
+        if (problems.Count > 0) { Warn(string.Join("\n", problems)); Unsend(problems[0]); return; }
         if (engine.Status == Engine.State.Off || NeedsReload())
         {
             if (!On("autoLoad"))
             {
-                Warn(engine.Status == Engine.State.Off ? "The model is not loaded. Press Load model, then send your message again." : "Settings changed since the model was loaded. Press Unload model, then Load model, then send your message again.");
+                var why = engine.Status == Engine.State.Off ? "The model is not loaded. Press Load model, then send your message again." : "Settings changed since the model was loaded. Press Unload model, then Load model, then send your message again.";
+                Warn(why); Unsend(why);
                 return;
             }
-            if (!await LoadModel()) return;
+            if (!await LoadModel()) { Unsend("the model could not be loaded."); return; }
         }
 
         var c = queued?.Chat ?? chat;
@@ -939,20 +948,13 @@ public partial class MainWindow : Window
     void ApplyEngine()
     {
         var family = Engines.Of(values);
-        foreach (var r in rows) r.Row.Visibility = Engines.Supports(r.Setting, family) ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var (name, group) in groups)
-        {
-            bool Any(bool typical) => rows.Any(r => r.Setting.Group == name && r.Row.Visibility == Visibility.Visible && Settings.Typical.Contains(r.Setting.Key) == typical);
-            group.Visibility = Any(true) || Any(false) ? Visibility.Visible : Visibility.Collapsed;
-            if (advanced.TryGetValue(name, out var more)) more.Visibility = Any(false) ? Visibility.Visible : Visibility.Collapsed;
-        }
         // hot switch is shown for every engine but only usable on a CruxVK build that lists its options
         bool crux = family == Family.Crux, usable = crux && HotSwitch.Supported;
         foreach (var r in rows.Where(r => r.Setting.Group == "Hot switch")) r.Row.IsEnabled = usable;
         hotNote.Text = !crux ? "Hot switch is only available on the CruxVK engine."
             : usable ? "" : Engines.Flags == null ? "Checking which options this engine has…" : "This CruxVK build is too old for hot switch: its option list lacks the preload and decode options.";
         hotNote.Visibility = hotNote.Text == "" ? Visibility.Collapsed : Visibility.Visible;
-        UpdateTabs();
+        Filter(); // shows what the engine supports and what the search box matches, and updates the tabs
         ProbeEngine();
     }
 
@@ -1026,7 +1028,7 @@ public partial class MainWindow : Window
         }
         foreach (var g in advanced.Values.Concat(groups.Values)) // inner ones first: an outer one shows if anything inside does
         {
-            bool any = ((StackPanel)g.Content).Children.Cast<FrameworkElement>().Any(c => c.Visibility == Visibility.Visible);
+            bool any = ((StackPanel)g.Content).Children.Cast<FrameworkElement>().Any(c => c.Visibility == Visibility.Visible && (q == "" || !ReferenceEquals(c, hotNote))); // the hot switch note alone does not keep a group open during a search
             g.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
             if (q != "") g.IsExpanded = any;
         }

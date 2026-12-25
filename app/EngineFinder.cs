@@ -80,18 +80,18 @@ public static class EngineFinder
 
     // Places a person puts a downloaded llama.cpp or CruxVK build: the app's own engine folder, PATH, Downloads, Desktop, Documents,
     // the home folder, and top-level folders on each drive with "llama" or "crux" in the name.
-    public static IEnumerable<string> LlamaRoots(string appRoot)
+    public static IEnumerable<(string Folder, int Depth)> LlamaRoots(string appRoot)
     {
-        yield return Path.Combine(appRoot, "engine");
-        foreach (var p in Env("PATH").Split(';', StringSplitOptions.RemoveEmptyEntries)) yield return p.Trim();
+        yield return (Path.Combine(appRoot, "engine"), 2);
+        foreach (var p in Env("PATH").Split(';', StringSplitOptions.RemoveEmptyEntries)) yield return (p.Trim(), 0); // the folder itself only
         var home = Env("USERPROFILE");
-        foreach (var sub in new[] { "Downloads", "Desktop", "Documents", "" }) if (home != "") yield return Path.Combine(home, sub);
+        foreach (var (sub, depth) in new[] { ("Downloads", 2), ("Desktop", 1), ("Documents", 1), ("", 1) }) if (home != "") yield return (Path.Combine(home, sub), depth);
         DriveInfo[] drives; try { drives = DriveInfo.GetDrives(); } catch { yield break; }
         foreach (var d in drives.Where(d => d.DriveType == DriveType.Fixed && d.IsReady))
         {
             string[] top; try { top = Directory.GetDirectories(d.RootDirectory.FullName); } catch { continue; }
             foreach (var t in top.Where(t => Path.GetFileName(t).Contains("llama", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(t).Contains("crux", StringComparison.OrdinalIgnoreCase)))
-                yield return t;
+                yield return (t, 2);
         }
     }
 
@@ -104,7 +104,7 @@ public static class EngineFinder
         await Task.WhenAll(probes);
 
         // llama.cpp and CruxVK builds (folders)
-        var folders = await Task.Run(() => LlamaRoots(appRoot).Select(r => FindLlamaServer(r, r.EndsWith("engine") || r.EndsWith(Path.DirectorySeparatorChar + "Downloads") ? 2 : 1))
+        var folders = await Task.Run(() => LlamaRoots(appRoot).Select(r => FindLlamaServer(r.Folder, r.Depth))
             .Where(f => f != null).Select(f => Path.GetFullPath(f)).Distinct(StringComparer.OrdinalIgnoreCase).Take(6).ToList(), cancel);
         // Nothing found here is run: whether a build is CruxVK or plain llama.cpp is checked only when the user chooses it.
         var bundled = Path.GetFullPath(Path.Combine(appRoot, "engine"));

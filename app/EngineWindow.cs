@@ -76,14 +76,18 @@ public class EngineWindow : Window
 
     async void Use(EngineChoice c)
     {
-        if (c.Kind == "build")
+        try
         {
-            Say("Checking what kind of build this is…");
-            var kind = await Task.Run(() => EngineFinder.ClassifyFolder(c.Folder));
-            if (kind == null) { Say($"{c.Folder} no longer has llama-server.exe."); return; }
-            c = c with { Kind = kind };
+            if (c.Kind == "build")
+            {
+                Say("Checking what kind of build this is…");
+                var kind = await Task.Run(() => EngineFinder.ClassifyFolder(c.Folder));
+                if (kind == null) { Say($"{c.Folder} no longer has llama-server.exe."); return; }
+                c = c with { Kind = kind };
+            }
+            choose(c);
         }
-        choose(c);
+        catch (Exception e) { Say("Could not use that engine: " + e.Message); return; } // an async void method must not let an error end the app
         Say($"Using {c.Kind switch { "cruxvk" => "CruxVK", "llamacpp" => "llama.cpp", "ollama" => "Ollama", "lmstudio" => "LM Studio", "koboldcpp" => "KoboldCpp", _ => "the server" }}. Next, pick a model: for Ollama or LM Studio load it in that program; otherwise use Models.");
     }
 

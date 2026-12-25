@@ -6,6 +6,9 @@ namespace CruxDesk;
 // CruxDesk.exe --selftest <report file> [sample text file]. Never starts the engine or touches the GPU.
 static class SelfTest
 {
+    // CRUXDESK_CI=1 on a machine without a graphics card (a CI runner): checks that need real graphics hardware are skipped, not failed.
+    static bool Ci => Environment.GetEnvironmentVariable("CRUXDESK_CI") == "1";
+
     public static int Run(string report, string sample, string fakeEngine)
     {
         var log = new List<string>(); int failed = 0;
@@ -220,6 +223,24 @@ static class SelfTest
             var req = new System.Text.Json.Nodes.JsonObject(); Settings.Request(outside, req);
             Check(req["temperature"] != null, "external requests still carry the sampling settings");
 
+            // Every built-in profile is valid for every engine; no option an engine does not support can reach its command line.
+            foreach (var (name, values) in Settings.BuiltIn)
+                foreach (var kind in new[] { "cruxvk", "llamacpp", "external" })
+                {
+                    var pv = new Dictionary<string, string>(values) { ["engineKind"] = kind, ["serverUrl"] = "http://127.0.0.1:11434" };
+                    if (kind != "cruxvk") pv["hsOn"] = "false";
+                    Check(Settings.Validate(pv).Count == 0, $"profile \"{name}\" is valid for {kind}");
+                }
+            foreach (var kind in new[] { Family.LlamaCpp, Family.External })
+            {
+                var all = Settings.Defaults(); all["engineKind"] = kind == Family.External ? "external" : "llamacpp"; all["serverUrl"] = "http://x:1"; all["vkPinned"] = "false";
+                foreach (var x in Settings.All.Where(x => !Engines.Supports(x, kind) && (x.Flag != null || x.Env != null)))
+                    all[x.Key] = x.Kind == Kind.Bool ? "true" : x.Kind == Kind.Choice ? x.Choices.Last(c => c != "") : x.Pattern != null ? "1,2,3,4,5,6,7,8,9,10,11" : "5";
+                var (la, le) = Settings.Command(all, @"C:\s");
+                var leaked = Settings.All.Where(x => !Engines.Supports(x, kind)).Where(x => x.Flag != null && la.Contains(x.Flag) || x.Env != null && le.ContainsKey(x.Env)).Select(x => x.Key).ToList();
+                Check(leaked.Count == 0, $"nothing a {kind} engine does not support reaches its command line" + (leaked.Count > 0 ? ": " + string.Join(",", leaked) : ""));
+            }
+
             // A real watchdog on harmless sleeping processes with a fake memory reader.
             Process Sleeper() => Process.Start(new ProcessStartInfo("ping.exe", "-n 30 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true });
             var target = Sleeper(); var bystander = Sleeper(); var reading = fine with { FreeGiB = 1.5 }; string killed = null;
@@ -232,7 +253,7 @@ static class SelfTest
 
             var m = Memory.Read();
             Check(m.FreeGiB > 0 && m.TotalGiB > m.FreeGiB, $"RAM counter reads ({m.FreeGiB:0.0} of {m.TotalGiB:0.0} GB free)");
-            Check(m.VramGiB >= 0, $"GPU memory counter reads ({m.VramGiB:0.00} GB in use)");
+            if (Ci) log.Add("skip GPU memory counter (CI machine has no graphics card)"); else Check(m.VramGiB >= 0, $"GPU memory counter reads ({m.VramGiB:0.00} GB in use)");
 
             var toks = Enumerable.Range(0, 100).ToList(); var dir = Directory.CreateTempSubdirectory().FullName;
             File.WriteAllText(Path.Combine(dir, Snapshots.Name("id", toks, 64)), "x");
@@ -281,7 +302,7 @@ static class SelfTest
         var report = Hardware.Report(machine, new[] { model }, trials);
         check(report.Contains("Too big") && report.Contains("With 64 GB of memory: big.gguf becomes") && report.Contains("Speed not measured"), "hardware report shows fit, upgrades and no invented speeds");
         var real = await Hardware.Read().ConfigureAwait(false);
-        check(real.Cores > 0 && real.VramGiB > 1, $"reads this PC: {real.Gpu}, {real.VramGiB:0} GB, {real.Link}, {real.Cpu}");
+        check(real.Cores > 0 && (Ci || real.VramGiB > 1), $"reads this PC: {real.Gpu}, {real.VramGiB:0} GB, {real.Link}, {real.Cpu}");
         Directory.Delete(data, true);
     }
 
@@ -398,6 +419,14 @@ static class SelfTest
         v["model"] = Path.Combine(dir, "llama-server.exe"); v["port"] = "8189"; v["minFreeStart"] = "2"; v["maxVramIdle"] = "7";
         v["cacheStats"] = v["chatSnapshot"] = "true"; v["apiKey"] = "test-key-123";
         var engine = new Engine(); var none = CancellationToken.None; var slots = Directory.CreateTempSubdirectory().FullName;
+        // the option list is read by running the program with --help
+        var fakeExe = Path.Combine(dir, "llama-server.exe");
+        var plain = Engines.ReadFlags(fakeExe);
+        check(plain != null && plain.Contains("-ub") && !plain.Contains("--moe-cache-mib") && !EngineFinder.LooksLikeCrux(plain), "the engine's --help is read, and a stock option list is not taken for CruxVK");
+        Environment.SetEnvironmentVariable("FAKE_CRUX", "1"); Environment.SetEnvironmentVariable("FAKE_HOTSWITCH", "1");
+        var crux = Engines.ReadFlags(fakeExe);
+        check(EngineFinder.LooksLikeCrux(crux) && HotSwitch.RequiredFlags.All(crux.Contains), "a CruxVK option list with the hot switch options is recognised");
+        Environment.SetEnvironmentVariable("FAKE_CRUX", null); Environment.SetEnvironmentVariable("FAKE_HOTSWITCH", null);
         var problems = await engine.Start(dir, v, slots, none).ConfigureAwait(false);
         check(problems.Count == 0 && engine.Status == Engine.State.Ready, "loads and waits for /health " + string.Join(" ", problems));
         var messages = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["role"] = "user", ["content"] = "hi" });

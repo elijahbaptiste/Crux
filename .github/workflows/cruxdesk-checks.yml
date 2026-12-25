@@ -1,0 +1,63 @@
+# CruxDesk build and self-checks on a GitHub-hosted Windows machine (no graphics card, no model, no real engine).
+# Runs by hand (Actions tab > CruxDesk checks > Run workflow) or on a pull request that changes app/.
+name: CruxDesk checks
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [ 'app/**', '.github/workflows/cruxdesk-checks.yml' ]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: app
+    env:
+      CRUXDESK_CI: '1'   # skips the checks that need a real graphics card
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build the app
+        run: dotnet build CruxDesk.csproj -c Release
+
+      - name: Build the stand-in engine
+        run: dotnet build tests\FakeEngine -c Release
+
+      # Same steps as the README. The exit code is the number of failed checks.
+      - name: Self-test
+        run: |
+          $p = Start-Process .\bin\Release\net10.0-windows\CruxDesk.exe -Wait -PassThru -ArgumentList '--selftest','report.txt','README.md',"$PWD\tests\FakeEngine\bin\Release\net10.0"
+          if (Test-Path report.txt) { Get-Content report.txt }
+          if (-not (Test-Path report.txt)) { throw 'The self-test wrote no report.' }
+          if ((Select-String -Path report.txt -Pattern '^FAIL' -Quiet) -or $p.ExitCode -ne 0) { throw "Self-test failed (exit code $($p.ExitCode))." }
+
+      # Needs a desktop session. If the hosted runner cannot show the window, this step reports it and the run is marked, but the
+      # self-test above is still the gate. Remove continue-on-error once a first run shows the UI test works here.
+      - name: UI test
+        continue-on-error: true
+        run: |
+          $env:CRUXDESK_DATA = Join-Path $env:RUNNER_TEMP 'cruxdesk-uitest'
+          $p = Start-Process .\bin\Release\net10.0-windows\CruxDesk.exe -Wait -PassThru -ArgumentList '--uitest',"$PWD\tests\FakeEngine\bin\Release\net10.0",'ui.txt'
+          if (Test-Path ui.txt) { Get-Content ui.txt }
+          if (-not (Test-Path ui.txt)) { throw 'The UI test wrote no report.' }
+          if ((Select-String -Path ui.txt -Pattern '^FAIL' -Quiet) -or $p.ExitCode -ne 0) { throw "UI test failed (exit code $($p.ExitCode))." }
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cruxdesk-check-reports
+          path: |
+            app/report.txt
+            app/ui.txt
+          if-no-files-found: ignore

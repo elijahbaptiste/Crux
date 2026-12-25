@@ -1,6 +1,16 @@
 using System.Net;
 using System.Text;
 
+if (args.Contains("--help"))
+{
+    // an option list like llama-server's, so the app's reading of --help can be tested; FAKE_HOTSWITCH=1 adds the hot switch options
+    var flags = new List<string> { "-c", "-b", "-ub", "-ngl", "-t", "-tb", "-fa", "-np", "--port", "--host", "--jinja" };
+    flags.AddRange(Enumerable.Range(0, 30).Select(n => "--option-" + n));
+    if (Environment.GetEnvironmentVariable("FAKE_CRUX") == "1") flags.Add("--moe-cache-mib");
+    if (Environment.GetEnvironmentVariable("FAKE_HOTSWITCH") == "1") flags.AddRange(new[] { "--prefill-ubatch", "--prefill-threads", "--prefill-lend-cache", "--lend-margin-mib", "--switch-refill", "--refill-tail", "--prefill-fa-tune", "--decode-fa-tune", "--gpu-budget-mib" });
+    foreach (var f in flags) Console.WriteLine($"  {f} N    what it does");
+    return;
+}
 var port = args[Array.IndexOf(args, "--port") + 1];
 var slots = Array.IndexOf(args, "--slot-save-path") is var i and >= 0 ? args[i + 1] : null;
 var server = new HttpListener(); server.Prefixes.Add($"http://127.0.0.1:{port}/"); server.Start();

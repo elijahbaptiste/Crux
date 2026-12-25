@@ -293,6 +293,8 @@ public sealed class Engine
         baseUrl = Engines.ServerUrl(v);
         Model = v.GetValueOrDefault("remoteModel", "").Trim();
         auth = v.GetValueOrDefault("apiKey", "").Trim() is { Length: > 0 } key ? new AuthenticationHeaderValue("Bearer", key) : null;
+        // the same limits that stop a local engine apply: do not connect while memory is already past them
+        if (Safety.Breach(Memory.Read(), Limits.From(v), false) is { } low) return new() { low.Replace("so the model was stopped", "so the app will not use the server's model") + " Free some memory first." };
         Set(State.Loading);
         try
         {

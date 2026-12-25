@@ -96,6 +96,8 @@ To release version 0.2.0, run `.\release.ps1 0.2.0` and follow its link. It uses
 
 ## Checks
 
+`.github/workflows/cruxdesk-checks.yml` runs the build, the self-test and the UI test below on a GitHub-hosted Windows machine (by hand from the Actions tab, or on a pull request that changes `app/`). That machine has no graphics card, so it sets `CRUXDESK_CI=1`, which skips the two checks that read real graphics hardware.
+
 No model is loaded and the GPU is not used. Run one check at a time.
 
 ```powershell
