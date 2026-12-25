@@ -255,6 +255,27 @@ public class EngineLifecycleTests : IDisposable {
     Assert.Equal(second, (await resume.Open(request, _ => { }, CancellationToken.None)).Result);
   }
 
+  [Theory]
+  [InlineData("save", "../escaped.bin")]
+  [InlineData("save", "..\\escaped.bin")]
+  [InlineData("restore", "../escaped.bin")]
+  public async Task The_stand_in_engine_keeps_saved_states_inside_their_folder(
+    string action,
+    string name
+  ) {
+    _rig.V["resumeDocs"] = "true";
+    await _rig.Ready();
+    var refused = await Assert.ThrowsAsync<Exception>(() =>
+      _rig.Engine.Post(
+        $"/slots/0?action={action}",
+        new JsonObject { ["filename"] = name },
+        CancellationToken.None
+      )
+    );
+    Assert.Equal("bad file name", refused.Message);
+    Assert.False(File.Exists(Path.Combine(_rig.Tmp.Path, "escaped.bin")));
+  }
+
   [Fact]
   public async Task Older_turns_are_summarized_by_the_model() {
     await _rig.Ready();

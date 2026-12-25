@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 if (args.Contains("--version")) {
   Console.Error.WriteLine(
@@ -223,15 +224,20 @@ async Task ServeStream(HttpListenerContext c, string last) {
   await Write(c, "data: [DONE]\n\n");
 }
 
-void ChangeSlot(HttpListenerContext c, string body) {
+bool ChangeSlot(HttpListenerContext c, string body) {
   string action = c.Request.Url.Query;
   lock (cached) {
     if (action.Contains("erase")) {
       cached.Clear();
       damaged = false;
-      return;
+      return true;
     }
-    string file = Path.Combine(slots, body.Split('"')[3]);
+    string asked = (string)JsonNode.Parse(body)["filename"] ?? "";
+    string name = Path.GetFileName(asked);
+    if (name != asked || !Regex.IsMatch(name, @"^[A-Za-z0-9_-]+\.bin$")) {
+      return false;
+    }
+    string file = Path.Combine(slots, name);
     if (action.Contains("save")) {
       File.WriteAllText(file, string.Join(",", cached));
     } else if (File.Exists(file)) {
@@ -243,6 +249,7 @@ void ChangeSlot(HttpListenerContext c, string body) {
       );
       damaged = Environment.GetEnvironmentVariable("FAKE_BAD_RESTORE") == "1";
     }
+    return true;
   }
 }
 
@@ -283,8 +290,10 @@ async Task ServeControl(HttpListenerContext c, string path, string body) {
   ) {
     c.Response.StatusCode = 503;
   }
-  if (path.StartsWith("/slots")) {
-    ChangeSlot(c, body);
+  if (path.StartsWith("/slots") && !ChangeSlot(c, body)) {
+    c.Response.StatusCode = 400;
+    await Write(c, "{\"error\":{\"message\":\"bad file name\"}}");
+    return;
   }
   if (path == "/completion" && body.Contains("\"n_probs\"")) {
     await Write(c, Completion(body));
