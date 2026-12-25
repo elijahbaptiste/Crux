@@ -3,7 +3,7 @@ name: CruxDesk checks
 on:
   workflow_dispatch:
   push:
-    branches: [ cruxdesk-testing-main ]
+    branches: [ main, cruxdesk-testing-main ]
   pull_request:
     paths: [ 'app/**', '.github/workflows/cruxdesk-checks.yml' ]
   schedule:

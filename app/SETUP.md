@@ -27,7 +27,7 @@ CruxDesk is not code-signed. A code signature is a certificate that tells Window
 Before you run it:
 
 1. Download only from the releases address in step 1.
-2. Check the file. In the folder with the zip, open a terminal and run `Get-FileHash .\CruxDesk.zip`. The result should match the `sha256` value GitHub shows next to `CruxDesk.zip` on the release page. Capital letters do not matter. If it differs, delete the file.
+2. Check the file. In the folder with the zip, open a terminal and run `Get-FileHash .\CruxDesk.zip`. The result should match the value in the `CruxDesk.zip.sha256` file on the release page, and the `sha256` value GitHub shows next to `CruxDesk.zip`. Capital letters do not matter. If it differs, delete the file.
 
 Then:
 

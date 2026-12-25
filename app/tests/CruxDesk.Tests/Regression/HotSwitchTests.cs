@@ -101,8 +101,14 @@ public class HotSwitchTests : IDisposable {
   }
 
   [Fact]
-  public void An_engine_without_the_options_refuses() =>
-    Assert.Single(Resolve(_on, supported: false).Problems);
+  public void A_saved_hot_switch_profile_loads_normally_on_an_engine_without_the_options() {
+    Engines.Flags = null;
+    var plan = Resolve(_on, supported: false);
+    Assert.False(plan.Active);
+    Assert.Empty(plan.Problems);
+    Assert.Empty(Settings.Validate(new(_on) { ["hsMargin"] = "256" }));
+    Assert.DoesNotContain("--prefill", Make.Line(plan.Values));
+  }
 
   [Fact]
   public void Support_needs_every_option() {
@@ -119,7 +125,7 @@ public class HotSwitchTests : IDisposable {
   public void Never_active_on_other_engines(string kind) {
     var v = new Dictionary<string, string>(_on) { ["engineKind"] = kind };
     Assert.False(Resolve(v).Active);
-    Assert.Contains(Settings.Validate(v), m => m.Contains("only available on the CruxVK"));
+    Assert.Empty(Settings.Validate(v));
     Assert.DoesNotContain("--prefill", Make.Line(v));
   }
 
