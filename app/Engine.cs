@@ -640,63 +640,9 @@ public sealed class Engine {
       };
     }
     Set(State.Loading);
-    try {
-      using var quick = new CancellationTokenSource(8000);
-      using var link = CancellationTokenSource.CreateLinkedTokenSource(quick.Token, cancel);
-      using var request = new HttpRequestMessage(HttpMethod.Get, _baseUrl + "/v1/models") {
-        Headers = { Authorization = _auth },
-      };
-      using var r = await _http.SendAsync(request, link.Token);
-      if (!r.IsSuccessStatusCode) {
-        Set(State.Off);
-        return new() {
-          $"The server at {_baseUrl} answered HTTP {(int)r.StatusCode}."
-            + (
-              r.StatusCode
-                is System.Net.HttpStatusCode.Unauthorized
-                  or System.Net.HttpStatusCode.Forbidden
-                ? " It may need an API key (Settings > Server and extras)."
-                : ""
-            ),
-        };
-      }
-      var ids = new List<string>();
-      try {
-        ids = JsonNode
-          .Parse(await r.Content.ReadAsStringAsync(cancel))
-          ?["data"]?.AsArray()
-          .Select(m => (string)m["id"])
-          .Where(x => x != null)
-          .ToList()
-          ?? ids;
-      } catch { }
-      if (Model != "" && ids.Count > 0 && !ids.Any(i => i == Model || i == Model + ":latest")) {
-        Set(State.Off);
-        return new() {
-          $"The server has no model called \"{Model}\". It lists: "
-            + $"{string.Join(", ", ids.Take(8))}{(ids.Count > 8 ? ", ..." : "")}.",
-        };
-      }
-      if (Model == "" && ids.Count == 1) {
-        Model = ids[0];
-      }
-      if (Model == "" && ids.Count > 1) {
-        Set(State.Off);
-        return new() {
-          $"The server has several models ({string.Join(", ", ids.Take(8))}"
-            + $"). Enter the one to use under Settings > Model name on the server.",
-        };
-      }
-    } catch (OperationCanceledException) {
+    if (await ServerProblem(cancel) is { } problem) {
       Set(State.Off);
-      return new() {
-        cancel.IsCancellationRequested
-          ? "Connecting was cancelled."
-          : $"No answer from {_baseUrl} within 8 seconds. Is the server running?",
-      };
-    } catch (HttpRequestException e) {
-      Set(State.Off);
-      return new() { $"Could not reach {_baseUrl}: {e.Message}. Start the server first." };
+      return new() { problem };
     }
     ServerKind = await Detect(cancel);
     if (ServerKind == Server.LmStudio && Remote.Any(k => v.GetValueOrDefault(k, "").Trim() != "")) {
@@ -711,6 +657,60 @@ public sealed class Engine {
     Signature = "external\n" + _baseUrl + "\n" + v.GetValueOrDefault("remoteModel", "").Trim();
     Set(State.Ready);
     return new();
+  }
+
+  async Task<string> ServerProblem(CancellationToken cancel) {
+    try {
+      using var quick = new CancellationTokenSource(8000);
+      using var link = CancellationTokenSource.CreateLinkedTokenSource(quick.Token, cancel);
+      using var request = new HttpRequestMessage(HttpMethod.Get, _baseUrl + "/v1/models") {
+        Headers = { Authorization = _auth },
+      };
+      using var r = await _http.SendAsync(request, link.Token);
+      if (!r.IsSuccessStatusCode) {
+        return $"The server at {_baseUrl} answered HTTP {(int)r.StatusCode}."
+          + (
+            r.StatusCode
+              is System.Net.HttpStatusCode.Unauthorized
+                or System.Net.HttpStatusCode.Forbidden
+              ? " It may need an API key (Settings > Server and extras)."
+              : ""
+          );
+      }
+      var ids = await ModelNames(r, cancel);
+      if (Model != "" && ids.Count > 0 && !ids.Any(i => i == Model || i == Model + ":latest")) {
+        return $"The server has no model called \"{Model}\". It lists: "
+          + $"{string.Join(", ", ids.Take(8))}{(ids.Count > 8 ? ", ..." : "")}.";
+      }
+      if (Model == "" && ids.Count == 1) {
+        Model = ids[0];
+      }
+      if (Model == "" && ids.Count > 1) {
+        return $"The server has several models ({string.Join(", ", ids.Take(8))}"
+          + $"). Enter the one to use under Settings > Model name on the server.";
+      }
+      return null;
+    } catch (OperationCanceledException) {
+      return cancel.IsCancellationRequested
+        ? "Connecting was cancelled."
+        : $"No answer from {_baseUrl} within 8 seconds. Is the server running?";
+    } catch (HttpRequestException e) {
+      return $"Could not reach {_baseUrl}: {e.Message}. Start the server first.";
+    }
+  }
+
+  static async Task<List<string>> ModelNames(HttpResponseMessage r, CancellationToken cancel) {
+    try {
+      var listed = JsonNode.Parse(await r.Content.ReadAsStringAsync(cancel));
+      return listed
+        ?["data"]?.AsArray()
+        .Select(m => (string)m["id"])
+        .Where(x => x != null)
+        .ToList()
+        ?? new();
+    } catch {
+      return new();
+    }
   }
 
   async Task<Server> Detect(CancellationToken cancel) {

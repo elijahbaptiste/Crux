@@ -977,6 +977,24 @@ static class SelfTest {
         && System.Diagnostics.Process.GetProcessesByName("llama-server").Length == 0,
       "tuning leaves no engine and no crash marker"
     );
+    await CheckTunerMemory(check, data, start, tuner);
+    CancellationTokenSource cancel = await CheckTimelineAndHardware(
+      dir,
+      check,
+      data,
+      start,
+      tuner,
+      trials
+    );
+    Directory.Delete(data, true);
+  }
+
+  static async Task CheckTunerMemory(
+    Action<bool, string> check,
+    string data,
+    Dictionary<string, string> start,
+    Tuner tuner
+  ) {
     var cold = new Dictionary<string, string>(start) { ["extraEnv"] = "FAKE_COLD=1" };
     var warmed = await tuner.Run(cold, false, CancellationToken.None).ConfigureAwait(false);
     check(
@@ -996,6 +1014,16 @@ static class SelfTest {
       again["ubatch"] == "1024",
       "a setting that was running during a crash is not tried again"
     );
+  }
+
+  static async Task<CancellationTokenSource> CheckTimelineAndHardware(
+    string dir,
+    Action<bool, string> check,
+    string data,
+    Dictionary<string, string> start,
+    Tuner tuner,
+    List<Trial> trials
+  ) {
     var steps = await Timeline
       .Record(
         new Engine(),
@@ -1041,7 +1069,7 @@ static class SelfTest {
       real.Cores > 0 && (_ci || real.VramGiB > 1),
       $"reads this PC: {real.Gpu}, {real.VramGiB:0} GB, {real.Link}, " + $"{real.Cpu}"
     );
-    Directory.Delete(data, true);
+    return cancel;
   }
 
   static void QuantizeTest(Action<bool, string> check) {
@@ -1056,7 +1084,7 @@ static class SelfTest {
       );
       return;
     }
-    refused = CheckTinyModelQuantizing(check, refused, exe);
+    CheckTinyModelQuantizing(check, exe);
   }
 
   static bool CheckQuantizeArguments(Action<bool, string> check) {
@@ -1088,64 +1116,31 @@ static class SelfTest {
     return refused;
   }
 
-  static bool CheckTinyModelQuantizing(Action<bool, string> check, bool refused, string exe) {
+  static void CheckTinyModelQuantizing(Action<bool, string> check, string exe) {
     string work = Directory.CreateTempSubdirectory().FullName;
     string source = Path.Combine(work, "tiny-f16.gguf");
     string target = Path.Combine(work, "tiny-q4.gguf");
     TinyModel(source);
-    void Make(bool dry) =>
-      Task.Run(() =>
-          Quantizer.Make(
-            exe,
-            source,
-            target,
-            "Q4_K_M",
-            "",
-            "attn_v=q8_0",
-            dry,
-            _ => { },
-            CancellationToken.None
-          )
-        )
-        .GetAwaiter()
-        .GetResult();
-    Make(true);
+    Quantize(exe, source, target, "Q4_K_M", "attn_v=q8_0", true);
     check(!File.Exists(target), "a size estimate writes nothing");
-    Make(false);
+    Quantize(exe, source, target, "Q4_K_M", "attn_v=q8_0", false);
     check(
       File.Exists(target)
         && new FileInfo(target).Length < new FileInfo(source).Length * .7
         && Directory.GetFiles(work).Length == 2,
       "the real llama-quantize shrinks a tiny model and leaves no partial " + "file"
     );
-    refused = false;
+    bool refused = false;
     try {
-      Make(false);
+      Quantize(exe, source, target, "Q4_K_M", "attn_v=q8_0", false);
     } catch {
       refused = true;
     }
     check(refused, "an existing output is never overwritten");
     string smaller = Path.Combine(work, "tiny-q8.gguf");
-    void Again(bool allow) =>
-      Task.Run(() =>
-          Quantizer.Make(
-            exe,
-            target,
-            smaller,
-            "Q8_0",
-            "",
-            "",
-            false,
-            _ => { },
-            CancellationToken.None,
-            allow
-          )
-        )
-        .GetAwaiter()
-        .GetResult();
     refused = false;
     try {
-      Again(false);
+      Quantize(exe, target, smaller, "Q8_0", "", false, false);
     } catch {
       refused = true;
     }
@@ -1153,14 +1148,14 @@ static class SelfTest {
       refused && !File.Exists(smaller),
       "an already quantized source is refused unless allowed"
     );
-    Again(true);
+    Quantize(exe, target, smaller, "Q8_0", "", false, true);
     check(File.Exists(smaller), "requantizing works when allowed");
     File.Delete(smaller);
     File.Delete(target);
     File.WriteAllText(source, "not a model");
     refused = false;
     try {
-      Make(false);
+      Quantize(exe, source, target, "Q4_K_M", "attn_v=q8_0", false);
     } catch {
       refused = true;
     }
@@ -1169,7 +1164,33 @@ static class SelfTest {
       "a broken source fails and leaves nothing behind"
     );
     Directory.Delete(work, true);
-    return refused;
+  }
+
+  static void Quantize(
+    string exe,
+    string source,
+    string target,
+    string type,
+    string rules,
+    bool dry,
+    bool allowRequantize = false
+  ) {
+    Task.Run(() =>
+        Quantizer.Make(
+          exe,
+          source,
+          target,
+          type,
+          "",
+          rules,
+          dry,
+          _ => { },
+          CancellationToken.None,
+          allowRequantize
+        )
+      )
+      .GetAwaiter()
+      .GetResult();
   }
 
   static void TinyModel(string path) {
@@ -1177,11 +1198,6 @@ static class SelfTest {
     const int Width = 256;
     const int Ff = 512;
     using var w = new BinaryWriter(File.Create(path));
-    void Str(string s) {
-      byte[] b = System.Text.Encoding.UTF8.GetBytes(s);
-      w.Write((ulong)b.Length);
-      w.Write(b);
-    }
     var tensors = new (string Name, int[] Shape)[] {
       ("token_embd.weight", new[] { Width, Vocab }),
       ("blk.0.attn_norm.weight", new[] { Width }),
@@ -1206,34 +1222,55 @@ static class SelfTest {
       ("llama.rope.dimension_count", 64),
       ("general.file_type", 1),
     };
+    WriteModelHeader(w, tensors.Length, numbers, Vocab);
+    WriteTensorTable(w, tensors);
+    WriteTensorData(w, tensors);
+  }
+
+  static void WriteString(BinaryWriter w, string s) {
+    byte[] b = System.Text.Encoding.UTF8.GetBytes(s);
+    w.Write((ulong)b.Length);
+    w.Write(b);
+  }
+
+  static void Align(BinaryWriter w) {
+    while (w.BaseStream.Position % 32 != 0) {
+      w.Write((byte)0);
+    }
+  }
+
+  static void WriteModelHeader(BinaryWriter w, int tensors, (string, uint)[] numbers, int vocab) {
     w.Write("GGUF"u8);
     w.Write(3u);
-    w.Write((ulong)tensors.Length);
+    w.Write((ulong)tensors);
     w.Write((ulong)(numbers.Length + 4));
-    Str("general.architecture");
+    WriteString(w, "general.architecture");
     w.Write(8u);
-    Str("llama");
+    WriteString(w, "llama");
     foreach (var (key, value) in numbers) {
-      Str(key);
+      WriteString(w, key);
       w.Write(4u);
       w.Write(value);
     }
-    Str("llama.attention.layer_norm_rms_epsilon");
+    WriteString(w, "llama.attention.layer_norm_rms_epsilon");
     w.Write(6u);
     w.Write(1e-5f);
-    Str("tokenizer.ggml.model");
+    WriteString(w, "tokenizer.ggml.model");
     w.Write(8u);
-    Str("llama");
-    Str("tokenizer.ggml.tokens");
+    WriteString(w, "llama");
+    WriteString(w, "tokenizer.ggml.tokens");
     w.Write(9u);
     w.Write(8u);
-    w.Write((ulong)Vocab);
-    for (int i = 0; i < Vocab; i++) {
-      Str("t" + i);
+    w.Write((ulong)vocab);
+    for (int i = 0; i < vocab; i++) {
+      WriteString(w, "t" + i);
     }
+  }
+
+  static void WriteTensorTable(BinaryWriter w, (string Name, int[] Shape)[] tensors) {
     long offset = 0;
     foreach (var (name, shape) in tensors) {
-      Str(name);
+      WriteString(w, name);
       w.Write((uint)shape.Length);
       foreach (int n in shape) {
         w.Write((ulong)n);
@@ -1243,9 +1280,10 @@ static class SelfTest {
       long bytes = shape.Aggregate(1L, (a, b) => a * b) * (shape.Length == 1 ? 4 : 2);
       offset += (bytes + 31) / 32 * 32;
     }
-    while (w.BaseStream.Position % 32 != 0) {
-      w.Write((byte)0);
-    }
+    Align(w);
+  }
+
+  static void WriteTensorData(BinaryWriter w, (string Name, int[] Shape)[] tensors) {
     var random = new Random(1);
     foreach (var (_, shape) in tensors) {
       int count = shape.Aggregate(1, (a, b) => a * b);
@@ -1256,9 +1294,7 @@ static class SelfTest {
           w.Write(BitConverter.HalfToUInt16Bits((Half)(random.NextSingle() - .5f)));
         }
       }
-      while (w.BaseStream.Position % 32 != 0) {
-        w.Write((byte)0);
-      }
+      Align(w);
     }
   }
 

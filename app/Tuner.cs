@@ -372,65 +372,10 @@ public sealed class Tuner {
     bool remote = Engines.Of(v) == Family.External;
     JsonObject options = remote && _engine.ServerKind == Server.Ollama ? OllamaOptions(v) : null;
     try {
-      if (remote) {
-        if (_engine.Status != Engine.State.Ready) {
-          var gone = await _engine.Start(_engineDir, v, Path.Combine(_data, "slots"), cancel);
-          if (gone.Count > 0) {
-            return (0, 0, null, string.Join(" ", gone));
-          }
-        }
-        if (await _engine.ApplyRemote(v, cancel) is { } refused) {
-          return (0, 0, null, refused);
-        }
-      } else {
-        _engine.Stop();
-        for (
-          int i = 0;
-          i < 30
-            && Safety.Preflight(Memory.Read(), Limits.From(v), v, Engine.OtherEngines()).Count
-              > 0;
-          i++
-        ) {
-          await Task.Delay(1000, cancel);
-        }
-        var problems = await _engine.Start(_engineDir, v, Path.Combine(_data, "slots"), cancel);
-        cancel.ThrowIfCancellationRequested();
-        if (problems.Count > 0) {
-          return (0, 0, null, string.Join(" ", problems));
-        }
+      if (await PrepareEngine(v, remote, cancel) is { } problem) {
+        return (0, 0, null, problem);
       }
-      var prompt = new List<double>();
-      var reply = new List<double>();
-      await Quality.Ask(
-        _engine,
-        "Warm-up.\n" + Quality.Cases[0].Prompt,
-        null,
-        8,
-        cancel,
-        options
-      );
-      for (int i = 0; i < runs; i++) {
-        var read = await Quality.Ask(
-          _engine,
-          $"Run {i}.\n" + Quality.Cases[0].Prompt,
-          null,
-          8,
-          cancel,
-          options
-        );
-        var write = await Quality.Ask(
-          _engine,
-          $"Run {i}. Describe a lighthouse in about 200 words.",
-          null,
-          128,
-          cancel,
-          options
-        );
-        prompt.Add(read.PromptPerSecond);
-        reply.Add(write.ReplyPerSecond);
-      }
-      double Middle(List<double> x) => x.Order().ElementAt((x.Count - 1) / 2);
-      var (p, r) = (Middle(prompt), Middle(reply));
+      var (p, r) = await Speeds(runs, options, cancel);
       var answers =
         reference == null || Seconds(p, r) < toBeat
           ? await Quality.Run(_engine, cancel, options)
@@ -439,5 +384,65 @@ public sealed class Tuner {
     } catch (Exception e) when (!cancel.IsCancellationRequested) {
       return (0, 0, null, _engine.StopReason is { Length: > 0 } why ? why : e.Message);
     }
+  }
+
+  async Task<string> PrepareEngine(
+    Dictionary<string, string> v,
+    bool remote,
+    CancellationToken cancel
+  ) {
+    string slots = Path.Combine(_data, "slots");
+    if (remote) {
+      if (_engine.Status != Engine.State.Ready) {
+        var gone = await _engine.Start(_engineDir, v, slots, cancel);
+        if (gone.Count > 0) {
+          return string.Join(" ", gone);
+        }
+      }
+      return await _engine.ApplyRemote(v, cancel);
+    }
+    _engine.Stop();
+    for (int i = 0; i < 30 && !RoomToLoad(v); i++) {
+      await Task.Delay(1000, cancel);
+    }
+    var problems = await _engine.Start(_engineDir, v, slots, cancel);
+    cancel.ThrowIfCancellationRequested();
+    return problems.Count > 0 ? string.Join(" ", problems) : null;
+  }
+
+  static bool RoomToLoad(Dictionary<string, string> v) {
+    return Safety.Preflight(Memory.Read(), Limits.From(v), v, Engine.OtherEngines()).Count == 0;
+  }
+
+  async Task<(double Prompt, double Reply)> Speeds(
+    int runs,
+    JsonObject options,
+    CancellationToken cancel
+  ) {
+    var prompt = new List<double>();
+    var reply = new List<double>();
+    await Quality.Ask(_engine, "Warm-up.\n" + Quality.Cases[0].Prompt, null, 8, cancel, options);
+    for (int i = 0; i < runs; i++) {
+      var read = await Quality.Ask(
+        _engine,
+        $"Run {i}.\n" + Quality.Cases[0].Prompt,
+        null,
+        8,
+        cancel,
+        options
+      );
+      var write = await Quality.Ask(
+        _engine,
+        $"Run {i}. Describe a lighthouse in about 200 words.",
+        null,
+        128,
+        cancel,
+        options
+      );
+      prompt.Add(read.PromptPerSecond);
+      reply.Add(write.ReplyPerSecond);
+    }
+    double Middle(List<double> x) => x.Order().ElementAt((x.Count - 1) / 2);
+    return (Middle(prompt), Middle(reply));
   }
 }

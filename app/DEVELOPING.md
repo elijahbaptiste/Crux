@@ -121,14 +121,14 @@ To check that the engine closes with the app, run the exe with `--selftest-orpha
 
 ## Code style
 
-The C# code follows the [Google C# style guide](https://google.github.io/styleguide/csharp-style.html): 2-space indents, 100 columns, braces everywhere, `_camelCase` for non-public fields and properties. The code, scripts and project files carry no comments.
+The C# code follows the [Google C# style guide](https://google.github.io/styleguide/csharp-style.html): 2-space indents, 100 columns, functions of at most 80 lines, braces everywhere, `_camelCase` for non-public fields and properties. The code, scripts and project files carry no comments.
 
 | What | Run it |
 |---|---|
 | Check | `dotnet run --project tools\Style -- check .` |
 | Reformat | `dotnet run --project tools\Style -- fix .` |
 
-GitHub runs the check on every push. `fix` handles layout, braces and C# comments. Names, long lines and comments in other files it only reports.
+GitHub runs the check on every push. `fix` handles layout, braces and C# comments. Names, long lines, long functions and comments in other files it only reports.
 
 ## Tests
 

@@ -56,92 +56,122 @@ public static class Markdown {
     string[] lines = (source ?? "").Replace("\r\n", "\n").Split('\n');
     for (int i = 0; i < lines.Length; i++) {
       string line = lines[i];
-      var fence = Regex.Match(line, @"^\s*```\s*([\w+#-]*)");
-      if (fence.Success) {
-        var code = new List<string>();
-        while (++i < lines.Length && !lines[i].TrimStart().StartsWith("```")) {
-          code.Add(lines[i]);
-        }
-        AddCode(doc, string.Join("\n", code), fence.Groups[1].Value.ToLowerInvariant());
+      if (TryAddCode(doc, lines, ref i) || line.Trim() == "") {
         continue;
       }
-      if (line.Trim() == "") {
+      if (TryAddHeading(doc, line) || TryAddRule(doc, line) || TryAddTable(doc, lines, ref i)) {
         continue;
       }
-      var h = Regex.Match(line, @"^(#{1,6})\s+(.*)");
-      if (h.Success) {
-        var p = Para(h.Groups[2].Value);
-        p.FontSize = Math.Max(14, 24 - 3 * h.Groups[1].Length);
-        p.FontWeight = FontWeights.SemiBold;
-        doc.Blocks.Add(p);
-        continue;
-      }
-      if (Regex.IsMatch(line, @"^\s*([-*_])(\s*\1){2,}\s*$")) {
-        var p = new Paragraph { BorderThickness = new Thickness(0, 0, 0, 1), FontSize = 2 };
-        p.SetResourceReference(Block.BorderBrushProperty, "T3");
-        doc.Blocks.Add(p);
-        continue;
-      }
-      if (
-        line.TrimStart().StartsWith('|')
-        && i + 1 < lines.Length
-        && Regex.IsMatch(lines[i + 1], @"^\s*\|?[\s:|-]*-[\s:|-]*$")
-      ) {
-        var rows = new List<string> { line };
-        for (i += 2; i < lines.Length && lines[i].TrimStart().StartsWith('|'); i++) {
-          rows.Add(lines[i]);
-        }
-        i--;
-        doc.Blocks.Add(TableOf(rows));
-        continue;
-      }
-      var item = Regex.Match(line, @"^(\s*)([-*+]|\d+[.)])\s+(.*)");
-      if (item.Success) {
-        bool ordered = char.IsDigit(item.Groups[2].Value[0]);
-        var list = new List {
-          MarkerStyle = ordered ? TextMarkerStyle.Decimal : TextMarkerStyle.Disc,
-          Margin = new Thickness(item.Groups[1].Length * 8, 4, 0, 4),
-          Padding = new Thickness(22, 0, 0, 0),
-        };
-        if (ordered) {
-          list.StartIndex = Math.Max(
-            1,
-            int.TryParse(item.Groups[2].Value.TrimEnd('.', ')'), out int n) ? n : 1
-          );
-        }
-        int indent = item.Groups[1].Length;
-        while (true) {
-          var p = Para(item.Groups[3].Value);
-          p.Margin = new Thickness(0, 1, 0, 1);
-          list.ListItems.Add(new ListItem(p));
-          if (i + 1 >= lines.Length) {
-            break;
-          }
-          var next = Regex.Match(lines[i + 1], @"^(\s*)([-*+]|\d+[.)])\s+(.*)");
-          if (
-            !next.Success
-            || next.Groups[1].Length != indent
-            || char.IsDigit(next.Groups[2].Value[0]) != ordered
-          ) {
-            break;
-          }
-          item = next;
-          i++;
-        }
-        doc.Blocks.Add(list);
+      if (TryAddList(doc, lines, ref i)) {
         continue;
       }
       if (line.StartsWith('>')) {
-        var p = Para(line.TrimStart('>', ' '));
-        p.BorderThickness = new Thickness(3, 0, 0, 0);
-        p.Padding = new Thickness(10, 0, 0, 0);
-        p.SetResourceReference(Block.BorderBrushProperty, "Accent");
-        doc.Blocks.Add(p);
+        doc.Blocks.Add(Quote(line));
         continue;
       }
       doc.Blocks.Add(Para(line));
     }
     return doc;
+  }
+
+  static bool TryAddCode(FlowDocument doc, string[] lines, ref int i) {
+    var fence = Regex.Match(lines[i], @"^\s*```\s*([\w+#-]*)");
+    if (!fence.Success) {
+      return false;
+    }
+    var code = new List<string>();
+    while (++i < lines.Length && !lines[i].TrimStart().StartsWith("```")) {
+      code.Add(lines[i]);
+    }
+    AddCode(doc, string.Join("\n", code), fence.Groups[1].Value.ToLowerInvariant());
+    return true;
+  }
+
+  static bool TryAddHeading(FlowDocument doc, string line) {
+    var h = Regex.Match(line, @"^(#{1,6})\s+(.*)");
+    if (!h.Success) {
+      return false;
+    }
+    var p = Para(h.Groups[2].Value);
+    p.FontSize = Math.Max(14, 24 - 3 * h.Groups[1].Length);
+    p.FontWeight = FontWeights.SemiBold;
+    doc.Blocks.Add(p);
+    return true;
+  }
+
+  static bool TryAddRule(FlowDocument doc, string line) {
+    if (!Regex.IsMatch(line, @"^\s*([-*_])(\s*\1){2,}\s*$")) {
+      return false;
+    }
+    var p = new Paragraph { BorderThickness = new Thickness(0, 0, 0, 1), FontSize = 2 };
+    p.SetResourceReference(Block.BorderBrushProperty, "T3");
+    doc.Blocks.Add(p);
+    return true;
+  }
+
+  static bool TryAddTable(FlowDocument doc, string[] lines, ref int i) {
+    if (
+      !lines[i].TrimStart().StartsWith('|')
+      || i + 1 >= lines.Length
+      || !Regex.IsMatch(lines[i + 1], @"^\s*\|?[\s:|-]*-[\s:|-]*$")
+    ) {
+      return false;
+    }
+    var rows = new List<string> { lines[i] };
+    for (i += 2; i < lines.Length && lines[i].TrimStart().StartsWith('|'); i++) {
+      rows.Add(lines[i]);
+    }
+    i--;
+    doc.Blocks.Add(TableOf(rows));
+    return true;
+  }
+
+  static bool TryAddList(FlowDocument doc, string[] lines, ref int i) {
+    var item = Regex.Match(lines[i], @"^(\s*)([-*+]|\d+[.)])\s+(.*)");
+    if (!item.Success) {
+      return false;
+    }
+    bool ordered = char.IsDigit(item.Groups[2].Value[0]);
+    var list = new List {
+      MarkerStyle = ordered ? TextMarkerStyle.Decimal : TextMarkerStyle.Disc,
+      Margin = new Thickness(item.Groups[1].Length * 8, 4, 0, 4),
+      Padding = new Thickness(22, 0, 0, 0),
+    };
+    if (ordered) {
+      list.StartIndex = Math.Max(
+        1,
+        int.TryParse(item.Groups[2].Value.TrimEnd('.', ')'), out int n) ? n : 1
+      );
+    }
+    int indent = item.Groups[1].Length;
+    while (true) {
+      var p = Para(item.Groups[3].Value);
+      p.Margin = new Thickness(0, 1, 0, 1);
+      list.ListItems.Add(new ListItem(p));
+      if (i + 1 >= lines.Length) {
+        break;
+      }
+      var next = Regex.Match(lines[i + 1], @"^(\s*)([-*+]|\d+[.)])\s+(.*)");
+      if (
+        !next.Success
+        || next.Groups[1].Length != indent
+        || char.IsDigit(next.Groups[2].Value[0]) != ordered
+      ) {
+        break;
+      }
+      item = next;
+      i++;
+    }
+    doc.Blocks.Add(list);
+    return true;
+  }
+
+  static Paragraph Quote(string line) {
+    var p = Para(line.TrimStart('>', ' '));
+    p.BorderThickness = new Thickness(3, 0, 0, 0);
+    p.Padding = new Thickness(10, 0, 0, 0);
+    p.SetResourceReference(Block.BorderBrushProperty, "Accent");
+    return p;
   }
 
   public static List<(string Text, char? Kind)> Highlight(string code, string language) {

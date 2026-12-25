@@ -22,6 +22,8 @@ public class ModelWindow : Window {
 
   CancellationTokenSource _download;
 
+  readonly Action<List<string>, string> _saveFolders;
+
   public ModelWindow(
     string current,
     List<string> scan,
@@ -31,6 +33,7 @@ public class ModelWindow : Window {
     Action<List<string>, string> saveFolders
   ) {
     this._use = use;
+    _saveFolders = saveFolders;
     this._useImages = useImages;
     Title = "Models";
     Width = 900;
@@ -43,25 +46,48 @@ public class ModelWindow : Window {
     SetResourceReference(ForegroundProperty, "T1");
     _folders.Text = string.Join("; ", scan);
     _into.Text = downloadFolder;
-    List<string> Scan() =>
-      _folders
-        .Text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-        .Append(_into.Text.Trim())
-        .ToList();
-    void Save() =>
-      saveFolders(
-        _folders
-          .Text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-          .ToList(),
-        _into.Text.Trim()
-      );
+    _tabs = new TabControl();
+    _tabs.Items.Add(new TabItem { Header = "On this PC", Content = LocalTab(current) });
+    _tabs.Items.Add(new TabItem { Header = "Download", Content = DownloadTab() });
+    var root = new DockPanel();
+    root.SetResourceReference(Panel.BackgroundProperty, "Bg");
+    DockPanel.SetDock(_status, Dock.Bottom);
+    root.Children.Add(_status);
+    root.Children.Add(_tabs);
+    Content = root;
+    Loaded += async (_, _) => {
+      await ShowLocal(FoldersToScan(), current);
+      if (_local.Children.Count == 0) {
+        _tabs.SelectedIndex = 1;
+      }
+    };
+    Closing += (_, _) => {
+      SaveFolders();
+      _download?.Cancel();
+    };
+  }
 
+  List<string> Folders() {
+    return _folders
+      .Text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+      .ToList();
+  }
+
+  List<string> FoldersToScan() {
+    return Folders().Append(_into.Text.Trim()).ToList();
+  }
+
+  void SaveFolders() {
+    _saveFolders(Folders(), _into.Text.Trim());
+  }
+
+  DockPanel LocalTab(string current) {
     var mine = new DockPanel();
     var bar = new DockPanel { Margin = new Thickness(16, 16, 16, 0) };
     var rescan = new Button { Content = "Scan", Margin = new Thickness(8, 0, 0, 0) };
     rescan.Click += async (_, _) => {
-      Save();
-      await ShowLocal(Scan(), current);
+      SaveFolders();
+      await ShowLocal(FoldersToScan(), current);
     };
     DockPanel.SetDock(rescan, Dock.Right);
     bar.Children.Add(rescan);
@@ -70,6 +96,10 @@ public class ModelWindow : Window {
     mine.Children.Add(bar);
     mine.Children.Add(new ScrollViewer { Content = _local });
 
+    return mine;
+  }
+
+  DockPanel DownloadTab() {
     var get = new DockPanel();
     var top = new StackPanel { Margin = new Thickness(16, 16, 16, 0) };
     top.Children.Add(Labelled("Save downloads to", _into));
@@ -96,25 +126,7 @@ public class ModelWindow : Window {
     split.Children.Add(right);
     get.Children.Add(split);
 
-    _tabs = new TabControl();
-    _tabs.Items.Add(new TabItem { Header = "On this PC", Content = mine });
-    _tabs.Items.Add(new TabItem { Header = "Download", Content = get });
-    var root = new DockPanel();
-    root.SetResourceReference(Panel.BackgroundProperty, "Bg");
-    DockPanel.SetDock(_status, Dock.Bottom);
-    root.Children.Add(_status);
-    root.Children.Add(_tabs);
-    Content = root;
-    Loaded += async (_, _) => {
-      await ShowLocal(Scan(), current);
-      if (_local.Children.Count == 0) {
-        _tabs.SelectedIndex = 1;
-      }
-    };
-    Closing += (_, _) => {
-      Save();
-      _download?.Cancel();
-    };
+    return get;
   }
 
   static StackPanel Labelled(string label, TextBox box) {

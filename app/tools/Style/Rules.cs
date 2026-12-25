@@ -7,6 +7,7 @@ namespace Style;
 
 internal static class Rules {
   private const int _columnLimit = 100;
+  private const int _functionLineLimit = 80;
 
   public static IEnumerable<string> Problems(string path, string text) {
     string[] lines = text.ReplaceLineEndings("\n").Split('\n');
@@ -46,6 +47,10 @@ internal static class Rules {
       yield return problem;
     }
 
+    foreach (string problem in LongFunctions(tree, root)) {
+      yield return problem;
+    }
+
     foreach (string problem in FieldNames(tree, root)) {
       yield return problem;
     }
@@ -72,6 +77,21 @@ internal static class Rules {
     for (int i = 0; i < lines.Length; i++) {
       if (lines[i].Length > _columnLimit && !exempt.Contains(i)) {
         yield return $"line {i + 1} is longer than {_columnLimit} columns";
+      }
+    }
+  }
+
+  private static IEnumerable<string> LongFunctions(SyntaxTree tree, SyntaxNode root) {
+    foreach (SyntaxNode node in root.DescendantNodes()) {
+      if (node is not (BaseMethodDeclarationSyntax or LocalFunctionStatementSyntax)) {
+        continue;
+      }
+
+      FileLinePositionSpan span = tree.GetLineSpan(node.Span);
+      int lines = span.EndLinePosition.Line - span.StartLinePosition.Line + 1;
+      if (lines > _functionLineLimit) {
+        yield return $"line {span.StartLinePosition.Line + 1}: function has {lines} lines, "
+          + $"more than {_functionLineLimit}";
       }
     }
   }
