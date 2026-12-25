@@ -132,7 +132,7 @@ GitHub runs the check on every push. `fix` handles layout, braces and C# comment
 
 ## Tests
 
-GitHub runs all of these on Windows for every push to `cruxdesk-release` and every pull request that changes `app/` (workflow `CruxDesk checks`). Any failure fails the run. None of them needs a graphics card, a model or a real engine: `tests\FakeEngine` and imitation servers stand in.
+GitHub runs all of these on Windows for every push to `cruxdesk-testing-main` and every pull request that changes `app/` (workflow `CruxDesk checks`). Any failure fails the run. None of them needs a graphics card, a model or a real engine: `tests\FakeEngine` and imitation servers stand in.
 
 | What | Run it | Covers |
 |---|---|---|
