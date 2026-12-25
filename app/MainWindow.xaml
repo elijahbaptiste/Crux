@@ -7,7 +7,6 @@
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="248"/>
             <ColumnDefinition Width="*"/>
-            <ColumnDefinition x:Name="DrawerColumn" Width="0"/>
         </Grid.ColumnDefinitions>
 
         <Border Background="{DynamicResource Bg0}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
@@ -70,7 +69,7 @@
             </ScrollViewer>
         </DockPanel>
 
-        <Border Grid.Column="2" x:Name="Drawer" Visibility="Collapsed" Background="{DynamicResource Bg0}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
+        <Border Grid.Column="1" x:Name="Drawer" Visibility="Collapsed" HorizontalAlignment="Right" Width="400" Background="{DynamicResource Bg0}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Margin="16,12,16,8">
                     <DockPanel>
@@ -95,9 +94,7 @@
                     </DockPanel>
                     <TextBlock x:Name="ProfileState" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource T3}"/>
                 </StackPanel>
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel x:Name="SettingsList" Margin="16,0,16,24"/>
-                </ScrollViewer>
+                <TabControl x:Name="SettingsTabs" Margin="8,0,8,8"/>
             </DockPanel>
         </Border>
     </Grid>

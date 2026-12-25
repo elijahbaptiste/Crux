@@ -40,6 +40,8 @@ public class Prefs
     public bool SkipUpdateCheck { get; set; }
     public List<string> ModelFolders { get; set; }
     public string DownloadFolder { get; set; }
+    public double VramGiB { get; set; }   // typed in when Windows cannot report it
+    public bool VramAsked { get; set; }
 }
 
 public partial class MainWindow : Window
@@ -59,6 +61,10 @@ public partial class MainWindow : Window
     readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     double readSeconds, writeSpeed;
     DashboardWindow dashboard; ApiWindow apiWindow;
+    bool launching;                                        // a send is in progress: loading, searching or answering
+    readonly Queue<(Chat Chat, Msg User)> queue = new();   // messages from other chats, answered in order
+    readonly HashSet<Msg> waiting = new();
+    Chat runChat; TextBox runLive; TextBlock runStatus;    // the reply being written, drawn again if you come back to its chat
     CancellationTokenSource busy, loading;
     string slotOwner; // chat whose state is in the engine's slot
     bool filling;     // true while the code itself sets controls
@@ -75,6 +81,7 @@ public partial class MainWindow : Window
         prefs = Store.Load<Prefs>(prefsFile);
         values = Merge(prefs.Values ?? Settings.BuiltIn[0].Values);
         prefs.Profile ??= Settings.BuiltIn[0].Name;
+        if (prefs.VramGiB > 0) Specs.Manual = prefs.VramGiB;
         ApplyTheme();
 
         foreach (var (key, label) in new[] { ("tps", "Tokens per second"), ("prefill", "Prefill time"), ("cache", "Prompt cache hit"), ("expert", "Expert cache hit"), ("vram", "Graphics memory"), ("ram", "Free RAM") })
@@ -91,7 +98,7 @@ public partial class MainWindow : Window
         OpenModels.Click += (_, _) => new ModelWindow(values["model"],
             prefs.ModelFolders ?? new[] { Path.GetDirectoryName(values["model"]) }.Where(d => !string.IsNullOrEmpty(d)).ToList(),
             prefs.DownloadFolder ?? Path.Combine(App.Data, "models"),
-            path => { values["model"] = path; FillSettings(); SavePrefs(); UpdateStatus(); },
+            path => { var changed = values["model"] != path; values["model"] = path; FillSettings(); SavePrefs(); UpdateStatus(); if (changed) SwitchNotice(); },
             path => { values["mmproj"] = path; FillSettings(); SavePrefs(); UpdateStatus(); },
             (scan, into) => { prefs.ModelFolders = scan; prefs.DownloadFolder = into; SavePrefs(); }) { Owner = this }.Show();
         OpenPerformance.Click += (_, _) =>
@@ -132,9 +139,10 @@ public partial class MainWindow : Window
         UpdateButton.ToolTip = $"You have version {Updater.Current}";
         UpdateButton.Click += async (_, _) => await UpdateClicked();
         // test runs and screenshots stay offline
+        Loaded += (_, _) => { if (Specs.VramGiB <= 0 && !prefs.VramAsked && Environment.GetEnvironmentVariable("CRUXDESK_DATA") == null) AskVram(); };
         Loaded += async (_, _) => { if (!prefs.SkipUpdateCheck && Environment.GetEnvironmentVariable("CRUXDESK_DATA") == null) await CheckForUpdate(quiet: true); };
         NewChat.Click += (_, _) => StartChat();
-        ChatList.SelectionChanged += (_, _) => { if (!filling && ChatList.SelectedItem is ListBoxItem { Tag: Chat c }) { if (busy != null) { ListChats(); return; } chat = c; RenderChat(); } };
+        ChatList.SelectionChanged += (_, _) => { if (!filling && ChatList.SelectedItem is ListBoxItem { Tag: Chat c }) { if (launching && c != runChat && c.Messages.Count > 0 && !queue.Any(q => q.Chat == c)) { Notice("Press Stop first."); ListChats(); return; } chat = c; RenderChat(); } };
         OpenSettings.Click += (_, _) => ShowDrawer(Drawer.Visibility != Visibility.Visible);
         CloseSettings.Click += (_, _) => ShowDrawer(false);
         ThemeButton.Click += (_, _) => { prefs.Light = !prefs.Light; ApplyTheme(); SavePrefs(); };
@@ -309,7 +317,6 @@ public partial class MainWindow : Window
     // ---------- chats ----------
     void StartChat()
     {
-        if (busy != null) return;
         var empty = chats.FirstOrDefault(c => c.Messages.Count == 0);
         if (empty == null) chats.Insert(0, empty = new Chat());
         chat = empty; ListChats(); RenderChat(); Input.Focus();
@@ -325,7 +332,8 @@ public partial class MainWindow : Window
             var del = new Button { Content = "\uE711", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 10, Padding = new Thickness(6, 0, 6, 0), MinHeight = 0, Background = Brushes.Transparent, BorderThickness = new Thickness(0), ToolTip = "Delete this chat" };
             del.Click += (_, _) =>
             {
-                if (busy != null || (c.Messages.Count > 0 && !Confirm($"Delete the chat \"{c.Title}\"? It is removed from this computer."))) return;
+                if (launching) { Notice("Press Stop first."); return; }
+                if (c.Messages.Count > 0 && !Confirm($"Delete the chat \"{c.Title}\"? It is removed from this computer.")) return;
                 chats.Remove(c);
                 try { if (Directory.Exists(SlotDir)) foreach (var f in Directory.GetFiles(SlotDir, $"chat_{c.Id}_*.bin")) File.Delete(f); } catch { }
                 if (chats.Count == 0) chats.Add(new Chat());
@@ -354,6 +362,7 @@ public partial class MainWindow : Window
             Messages.Children.Add(Bubble(m));
             Messages.Children.Add(Actions(chat, m));
         }
+        if (runChat == chat && runLive != null) { Messages.Children.Add(runLive); Messages.Children.Add(runStatus); }
         Scroll.ScrollToEnd();
     }
 
@@ -364,6 +373,7 @@ public partial class MainWindow : Window
         {
             foreach (var f in m.Files ?? new()) p.Children.Add(Text(f.Image != null ? $"Image: {f.Name}" : $"Attached: {f.Name} ({f.Text.Length:N0} characters)", "T3", 12));
             p.Children.Add(Selectable(m.Content));
+            if (waiting.Contains(m)) p.Children.Add(Text("Waiting for the earlier reply to finish…", "T3", 12));
             var b = Box(p, "Raised"); b.HorizontalAlignment = HorizontalAlignment.Right; b.MaxWidth = 620;
             return b;
         }
@@ -381,7 +391,7 @@ public partial class MainWindow : Window
         {
             var b = new Button { Content = label, ToolTip = tip, FontSize = 12, Padding = new Thickness(6, 1, 6, 1), MinHeight = 0, Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
             b.SetResourceReference(ForegroundProperty, "T3");
-            b.Click += (_, _) => { if (busy == null && loading == null) click(); };
+            b.Click += (_, _) => { if (launching && label != "Copy") { Notice("Press Stop first."); return; } click(); };
             row.Children.Add(b);
         }
         Add("Copy", "Copy the text", () => Clipboard.SetText(m.Content ?? ""));
@@ -510,33 +520,62 @@ public partial class MainWindow : Window
         return engine.Status == Engine.State.Ready && engine.Signature != Engine.SignatureFor(Effective(), EngineDir, SlotDir);
     }
 
-    async Task Send(bool regenerate = false)
+    // Only one reply is written at a time. A message typed meanwhile, in another chat, waits its turn.
+    async Task Send(bool regenerate = false, (Chat Chat, Msg User)? queued = null)
     {
-        var text = Input.Text.Trim();
-        if (busy != null || loading != null || (!regenerate && text == "" && pending.Count == 0)) return;
+        if (launching && queued == null)
+        {
+            if (regenerate) { Notice("Press Stop first."); return; }
+            var text = Input.Text.Trim();
+            if (text == "" && pending.Count == 0) return;
+            var c = chat;
+            if (c == runChat || queue.Any(q => q.Chat == c)) { Notice("This chat is still waiting for its reply. Start a new chat to ask something else meanwhile."); return; }
+            var bad = Settings.Validate(values);
+            if (bad.Count > 0) { Warn(string.Join("\n", bad)); return; }
+            var user = new Msg { Role = "user", Content = text, Files = pending.Count > 0 ? pending.Select(a => On("compress") && a.Image == null ? new Attachment { Name = a.Name, Text = Compressor.Compress(a.Text) } : a).ToList() : null };
+            c.Messages.Add(user);
+            if (c.Title == "New chat") c.Title = text.Length > 0 ? text[..Math.Min(40, text.Length)] : user.Files[0].Name;
+            waiting.Add(user); queue.Enqueue((c, user));
+            Input.Text = ""; pending.Clear(); ShowAttachments(); SaveChats(); ListChats(); RenderChat();
+            return;
+        }
+        launching = true;
+        try { await SendCore(regenerate, queued); }
+        finally { launching = false; }
+        if (queue.Count > 0) { var next = queue.Dequeue(); waiting.Remove(next.User); await Send(false, next); }
+    }
+
+    async Task SendCore(bool regenerate, (Chat Chat, Msg User)? queued)
+    {
+        var text = queued != null ? queued.Value.User.Content : Input.Text.Trim();
+        if (queued == null && !regenerate && text == "" && pending.Count == 0) return;
         var problems = Settings.Validate(values);
         if (problems.Count > 0) { Warn(string.Join("\n", problems)); return; }
         if (engine.Status == Engine.State.Off || NeedsReload())
         {
-            if (!Confirm(engine.Status == Engine.State.Off ? "Load the model now?" : "Settings changed. Restart the model with the new settings?")) return;
+            if (!On("autoLoad"))
+            {
+                Warn(engine.Status == Engine.State.Off ? "The model is not loaded. Press Load model, then send your message again." : "Settings changed since the model was loaded. Press Unload model, then Load model, then send your message again.");
+                return;
+            }
             if (!await LoadModel()) return;
         }
 
-        var c = chat;
+        var c = queued?.Chat ?? chat;
         Msg old = null; // the reply being replaced, put back if nothing new arrives
         if (regenerate)
         {
             if (c.Messages.Count < 2 || c.Messages[^1].Role != "assistant") return;
             old = c.Messages[^1]; c.Messages.Remove(old); slotOwner = null;
         }
-        var user = regenerate ? c.Messages[^1] : new Msg { Role = "user", Content = text, Files = pending.Count > 0 ? pending.Select(a => On("compress") && a.Image == null ? new Attachment { Name = a.Name, Text = Compressor.Compress(a.Text) } : a).ToList() : null };
+        var user = regenerate ? c.Messages[^1] : queued != null ? queued.Value.User : new Msg { Role = "user", Content = text, Files = pending.Count > 0 ? pending.Select(a => On("compress") && a.Image == null ? new Attachment { Name = a.Name, Text = Compressor.Compress(a.Text) } : a).ToList() : null };
         var reply = new Msg { Role = "assistant" };
         var v = Effective();
-        if (!regenerate) c.Messages.Add(user);
+        if (!regenerate && queued == null) c.Messages.Add(user);
         if (c.Title == "New chat") c.Title = text.Length > 0 ? text[..Math.Min(40, text.Length)] : user.Files[0].Name;
-        ListChats(); RenderChat();
         var live = Selectable(""); var status = Text("Working on it…", "T3", 12);
-        Messages.Children.Add(live); Messages.Children.Add(status); Scroll.ScrollToEnd();
+        runChat = c; runLive = live; runStatus = status;
+        ListChats(); if (chat == c) RenderChat();
         busy = new CancellationTokenSource(); SetBusy(true);
         var cancel = busy.Token;
         long hits = engine.Hits, misses = engine.Misses;
@@ -596,7 +635,7 @@ public partial class MainWindow : Window
             int used = tokens.Count + 1500 * images;
             if (used + 256 > ctx) throw new Exception($"This is too long: {used:N0} tokens, and the context holds {ctx:N0}. Start a new chat, attach less, or raise the context size.");
             accepted = true;
-            if (!regenerate) { Input.Text = ""; pending.Clear(); ShowAttachments(); }
+            if (!regenerate && queued == null) { Input.Text = ""; pending.Clear(); ShowAttachments(); }
 
             int room = ctx == int.MaxValue ? -1 : ctx - used;
             if (int.TryParse(v["maxTokens"], out var max) && max > 0) room = room < 0 ? max : Math.Min(room, max);
@@ -702,7 +741,7 @@ public partial class MainWindow : Window
         long h = engine.Hits - hits, miss = engine.Misses - misses;
         if (h + miss > 0) stats["expert"].Text = $"{100.0 * h / (h + miss):0.0}%";
         meter.End(clock.Elapsed.TotalSeconds, readSeconds, writeSpeed);
-        busy.Dispose(); busy = null; SetBusy(false); SaveChats(); RenderChat(); Input.Focus();
+        busy.Dispose(); busy = null; runChat = null; runLive = null; runStatus = null; SetBusy(false); SaveChats(); ListChats(); if (chat == c) { RenderChat(); Input.Focus(); }
     }
 
     void Timings(JsonNode t)
@@ -736,7 +775,6 @@ public partial class MainWindow : Window
     {
         SendButton.Visibility = b ? Visibility.Collapsed : Visibility.Visible;
         StopButton.Visibility = b ? Visibility.Visible : Visibility.Collapsed;
-        ChatList.IsEnabled = NewChat.IsEnabled = !b;
         UpdateStatus();
     }
 
@@ -761,13 +799,45 @@ public partial class MainWindow : Window
     readonly List<Action> pickers = new(); // drop-downs that list the saved profiles
     readonly TextBlock hotNote = new() { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 6) };
 
+    // The settings page is split into tabs. Inside each, the everyday settings come first and the technical ones sit under "Advanced".
+    static readonly (string Tab, string[] Groups)[] TabMap =
+    {
+        ("Model", new[] { "Model and memory", "Context" }),
+        ("Speed", new[] { "Processor and speed", "Expert cache", "Speculative decoding", "Hot switch" }),
+        ("Replies", new[] { "Sampling", "Replies and output" }),
+        ("Chats and files", new[] { "Prompts and snapshots", "Documents, images and tools" }),
+        ("Server and safety", new[] { "Server and extras", "Safety" }),
+        ("Engine tuning", new[] { "Vulkan and kernels", "Workgroup overrides" }),
+    };
+    readonly Dictionary<string, StackPanel> tabPanels = new();
+    readonly Dictionary<string, TabItem> tabItems = new();
+    static string TabOf(string group) => TabMap.FirstOrDefault(t => t.Groups.Contains(group)).Tab ?? "More";
+    StackPanel PanelFor(string group)
+    {
+        var tab = TabOf(group);
+        if (!tabPanels.TryGetValue(tab, out var panel))
+        {
+            panel = new StackPanel { Margin = new Thickness(8, 8, 8, 24) }; tabPanels[tab] = panel;
+            var item = new TabItem { Header = tab, Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
+            tabItems[tab] = item; SettingsTabs.Items.Add(item);
+        }
+        return panel;
+    }
+    // A tab with nothing to show for the chosen engine or search is hidden.
+    void UpdateTabs()
+    {
+        foreach (var (tab, item) in tabItems)
+            item.Visibility = groups.Any(g => TabOf(g.Key) == tab && g.Value.Visibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed;
+        if (SettingsTabs.SelectedItem is not TabItem { Visibility: Visibility.Visible }) SettingsTabs.SelectedItem = tabItems.Values.FirstOrDefault(i => i.Visibility == Visibility.Visible);
+    }
+
     void BuildSettings()
     {
         Expander Drop(string title, bool open) => new() { Header = title, Content = new StackPanel(), IsExpanded = open, Margin = new Thickness(0, 4, 0, 4), HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var name in Settings.Groups)
         {
-            var group = Drop(name, groups.Count == 0);
-            groups[name] = group; SettingsList.Children.Add(group);
+            var group = Drop(name, Settings.All.Any(s => s.Group == name && Settings.Typical.Contains(s.Key))); // the everyday settings start open, the rest of a tab is folded
+            groups[name] = group; PanelFor(name).Children.Add(group);
         }
         // typical settings first, so each Advanced drop-down ends up below them
         foreach (var s in Settings.All.OrderByDescending(s => Settings.Typical.Contains(s.Key)))
@@ -851,6 +921,7 @@ public partial class MainWindow : Window
             rows.Add((s, row, fill));
         }
         ((StackPanel)groups["Hot switch"].Content).Children.Insert(0, hotNote);
+        SettingsTabs.SelectedIndex = 0;
         FillSettings();
     }
 
@@ -880,14 +951,17 @@ public partial class MainWindow : Window
         hotNote.Text = !crux ? "Hot switch is only available on the CruxVK engine."
             : usable ? "" : Engines.Flags == null ? "Checking which options this engine has…" : "This CruxVK build is too old for hot switch: its option list lacks the preload and decode options.";
         hotNote.Visibility = hotNote.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        UpdateTabs();
         ProbeEngine();
     }
 
     void Set(string key, string value)
     {
         if (filling) return;
+        var before = values[key];
         values[key] = value;
         if (key == "engineKind") ApplyEngine();
+        if (key is "engineKind" or "model" && before != value) SwitchNotice();
         ShowProfileState(); SavePrefs(); UpdateStatus();
     }
 
@@ -919,8 +993,10 @@ public partial class MainWindow : Window
         if (filling || box.SelectedItem is not string name) return;
         var source = saved.GetValueOrDefault(name) ?? Settings.BuiltIn.FirstOrDefault(b => b.Name == name).Values;
         if (source == null) return;
+        var was = (values["model"], values["engineKind"]);
         prefs.Profile = name; values = WithModel(source);
         FillProfiles(); FillSettings(); SavePrefs(); UpdateStatus();
+        if (was != (values["model"], values["engineKind"])) SwitchNotice();
     }
 
     void SaveAs()
@@ -939,7 +1015,7 @@ public partial class MainWindow : Window
         foreach (var r in rows)
         {
             var s = r.Setting;
-            bool match = q == "" || new[] { s.Label, s.Help, s.Key, s.Group, s.Flag, s.Env, s.Status }.Any(x => x?.Contains(q, StringComparison.OrdinalIgnoreCase) == true);
+            bool match = Engines.Supports(s, Engines.Of(values)) && (q == "" || new[] { s.Label, s.Help, s.Key, s.Group, s.Flag, s.Env, s.Status }.Any(x => x?.Contains(q, StringComparison.OrdinalIgnoreCase) == true));
             r.Row.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
         }
         foreach (var g in advanced.Values.Concat(groups.Values)) // inner ones first: an outer one shows if anything inside does
@@ -948,12 +1024,17 @@ public partial class MainWindow : Window
             g.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
             if (q != "") g.IsExpanded = any;
         }
+        UpdateTabs();
     }
 
     void ShowDrawer(bool show)
     {
-        Drawer.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        DrawerColumn.Width = new GridLength(show ? 400 : 0);
+        Drawer.Visibility = show ? Visibility.Visible : Visibility.Collapsed; // it slides over the chat, so a narrow window keeps its width
+        if (show)
+        {
+            var slide = new TranslateTransform(400, 0); Drawer.RenderTransform = slide;
+            slide.BeginAnimation(TranslateTransform.XProperty, new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(180)) { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } });
+        }
     }
 
     // ---------- small helpers ----------
@@ -971,6 +1052,40 @@ public partial class MainWindow : Window
         allow.Click += (_, _) => window.DialogResult = true;
         window.Loaded += (_, _) => refuse.Focus();
         return window.ShowDialog() == true;
+    }
+
+    // A short message that goes away by itself.
+    void Notice(string message)
+    {
+        Warn(message);
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        timer.Tick += (_, _) => { timer.Stop(); if (WarningText.Text == message) Warning.Visibility = Visibility.Collapsed; };
+        timer.Start();
+    }
+    void SwitchNotice()
+    {
+        if (engine.Status != Engine.State.Off || launching)
+            Notice("Changing the model or engine can make replies slower, especially if two models do not fit in graphics memory at the same time. The new one loads on your next message.");
+    }
+    // Asked once, when Windows cannot say how much graphics memory there is. The limits and the "fits" hints depend on it.
+    void AskVram()
+    {
+        var box = new TextBox { Width = 90, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
+        var ok = new Button { Content = "Save", IsDefault = true, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0) };
+        var skip = new Button { Content = "Skip", IsCancel = true, MinWidth = 90 };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0), Children = { ok, skip } };
+        var page = new StackPanel { Margin = new Thickness(20), Children = {
+            Text("CruxDesk could not read how much graphics memory your PC has. Type it in GB, for example 8, so the memory limits and the \"fits on the graphics card\" hints are right. Skip if you have no dedicated graphics card or do not know.", "T1"),
+            box, buttons } };
+        var window = new Window { Title = "Graphics memory", FontFamily = FontFamily, FontSize = 14, Owner = this, Width = 460, SizeToContent = SizeToContent.Height, Content = page, WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize };
+        window.SetResourceReference(BackgroundProperty, "Bg");
+        ok.Click += (_, _) =>
+        {
+            if (!double.TryParse(box.Text.Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gb) || gb < 0.5 || gb > 512) { box.Focus(); return; }
+            prefs.VramGiB = gb; Specs.Manual = gb; window.DialogResult = true;
+        };
+        window.ShowDialog();
+        prefs.VramAsked = true; SavePrefs();
     }
 
     void Warn(string message) { WarningText.Text = message; Warning.Visibility = Visibility.Visible; }
@@ -1047,8 +1162,9 @@ public partial class MainWindow : Window
                     g.Visibility = i == int.Parse(number) ? Visibility.Visible : Visibility.Collapsed;
                     g.IsExpanded = true; if (advanced.TryGetValue(Settings.Groups[i], out var more)) more.IsExpanded = true;
                 }
+                SettingsTabs.SelectedItem = tabItems[TabOf(Settings.Groups[int.Parse(number)])];
                 await Task.Delay(800);
-                root = SettingsList; // the whole list, including what would need scrolling
+                root = tabPanels[TabOf(Settings.Groups[int.Parse(number)])]; // the whole tab, including what would need scrolling
             }
             // painted onto the window's colour, since not every root has a background of its own
             var size = new Rect(0, 0, root.ActualWidth, root.ActualHeight);

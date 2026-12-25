@@ -36,6 +36,7 @@ public static class Settings
         new("remoteFlash", "Model and memory", "Flash attention on the server", Kind.Choice, "", "LM Studio only: loads the model with flash attention on or off. Ollama sets this when it starts (OLLAMA_FLASH_ATTENTION), not here.", Untested, Choices: new[] { "", "on", "off" }),
         new("remoteKvGpu", "Model and memory", "KV cache on the graphics card (server)", Kind.Choice, "", "LM Studio only: where the chat memory lives. Ollama sets its cache type when it starts (OLLAMA_KV_CACHE_TYPE), not here.", Untested, Choices: new[] { "", "on", "off" }),
         new("remoteGpuLayers", "Model and memory", "Layers on the graphics card (server)", Kind.Int, "", "Ollama: used by the tuner's test requests only (num_gpu). 99 asks for all layers.", Untested),
+        new("autoLoad", "Model and memory", "Load the model when I send a message", Kind.Bool, "true", "On: sending a message loads the model if it is not loaded, and restarts it after you change settings. Off: you get an error and load the model yourself with Load model."),
         new("model", "Model and memory", "Model file (GGUF)", Kind.File, "", "The model to load. For split models pick part 1.", Flag: "-m"),
         new("engineDir", "Model and memory", "Engine folder", Kind.Folder, "", "Folder with llama-server.exe. Empty uses the bundled engine. If loading stalls with an engine in a new folder, antivirus is a likely cause: add an exclusion for the folder."),
         new("ctx", "Context", "Context size (tokens)", Kind.Int, "32768", "How much the model can see at once. Bigger needs more memory.", Proven, "-c"),
@@ -260,7 +261,7 @@ public static class Settings
     // order of the drop-downs; settings not listed in Typical go under each one's Advanced
     public static readonly string[] Groups = { "Model and memory", "Context", "Processor and speed", "Sampling", "Replies and output", "Expert cache",
         "Speculative decoding", "Hot switch", "Prompts and snapshots", "Documents, images and tools", "Server and extras", "Safety", "Vulkan and kernels", "Workgroup overrides" };
-    public static readonly HashSet<string> Typical = new(("hsOn hsPreload hsDecode engineKind serverUrl remoteModel model engineDir ngl ncmoe ctk ctv ctx threads powerMode temperature topP topK minP repeatPenalty seed maxTokens thinking system stop " +
+    public static readonly HashSet<string> Typical = new(("autoLoad hsOn hsPreload hsDecode engineKind serverUrl remoteModel model engineDir ngl ncmoe ctk ctv ctx threads powerMode temperature topP topK minP repeatPenalty seed maxTokens thinking system stop " +
         "moeCache cacheStats specType draftModel draftMax summarize compress chatSnapshot searchFolder mmproj tools toolsFolder port apiKey apiLan unloadMinutes " +
         "minFreeStart maxVram allowBigCtx").Split(' '));
 

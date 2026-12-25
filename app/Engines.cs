@@ -129,7 +129,8 @@ public static class Specs
 {
     static double? vram;
     // Dedicated memory of the largest graphics adapter in GiB, or 0 when Windows does not say. The registry value is 64-bit, so cards above 4 GB read correctly.
-    public static double VramGiB => vram ??= ReadVram();
+    public static double Manual; // set when Windows could not say and the person typed it in
+    public static double VramGiB => Manual > 0 ? Manual : (vram ??= ReadVram());
 
     static double ReadVram()
     {
