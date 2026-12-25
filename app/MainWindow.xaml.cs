@@ -227,7 +227,7 @@ public partial class MainWindow : Window {
         return;
       }
       _engine.Stop();
-      new OptimizeWindow(
+      var window = new OptimizeWindow(
         _engine,
         new(_values),
         _engineDir,
@@ -247,7 +247,12 @@ public partial class MainWindow : Window {
         }
       ) {
         Owner = this,
-      }.ShowDialog();
+      };
+      if (_findShared) {
+        _findShared = false;
+        window.Loaded += (_, _) => window.FindShared();
+      }
+      window.ShowDialog();
     };
   }
 
@@ -317,12 +322,40 @@ public partial class MainWindow : Window {
       ) {
         AskVram();
       }
+      OfferSharedSettings();
     };
     Loaded += async (_, _) => {
       if (!_prefs.SkipUpdateCheck && Environment.GetEnvironmentVariable("CRUXDESK_DATA") == null) {
         await CheckForUpdate(quiet: true);
       }
     };
+  }
+
+  bool _findShared;
+
+  void OfferSharedSettings() {
+    if (
+      _prefs.CommunityAsked
+      || Specs.VramGiB <= 0
+      || Environment.GetEnvironmentVariable("CRUXDESK_DATA") != null
+    ) {
+      return;
+    }
+    _prefs.CommunityAsked = true;
+    SavePrefs();
+    if (
+      Confirm(
+        "Look for settings other people measured on your graphics card? This "
+          + "downloads "
+          + "a list from GitHub. You can also do it later under Optimize > "
+          + "Community."
+      )
+    ) {
+      _findShared = true;
+      OpenOptimize.RaiseEvent(
+        new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)
+      );
+    }
   }
 
   void WireToolbar() {

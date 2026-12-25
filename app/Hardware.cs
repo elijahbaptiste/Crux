@@ -12,7 +12,7 @@ public static class Hardware {
     $speed = ($d | Get-PnpDeviceProperty DEVPKEY_PciDevice_CurrentLinkSpeed).Data
     $width = ($d | Get-PnpDeviceProperty DEVPKEY_PciDevice_CurrentLinkWidth).Data
     $c = Get-CimInstance Win32_Processor | Select-Object -First 1
-    @{ gpu = $g.DriverDesc; vram = $g.'HardwareInformation.qwMemorySize'; speed = $speed; width = $width; cpu = $c.Name; cores = $c.NumberOfCores } | ConvertTo-Json -Compress
+    @{ gpu = $g.DriverDesc; vram = $g.'HardwareInformation.qwMemorySize'; speed = $speed; width = $width; cpu = $c.Name; cores = $c.NumberOfCores; driver = $g.DriverVersion } | ConvertTo-Json -Compress
     """;
 
   public static async Task<Machine> Read() {
@@ -47,7 +47,8 @@ public static class Hardware {
       link,
       ((string)j["cpu"])?.Trim() ?? "unknown",
       (int?)j["cores"] ?? 0,
-      Memory.Read().TotalGiB
+      Memory.Read().TotalGiB,
+      (string)j["driver"] ?? ""
     );
   }
 

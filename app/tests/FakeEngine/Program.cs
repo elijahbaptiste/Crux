@@ -2,6 +2,12 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 
+if (args.Contains("--version")) {
+  Console.Error.WriteLine(
+    "version: " + (Environment.GetEnvironmentVariable("FAKE_VERSION") ?? "0 (stand-in)")
+  );
+  return;
+}
 if (args.Contains("--help")) {
   var flags = new List<string> {
     "-c",

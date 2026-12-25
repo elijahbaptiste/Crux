@@ -150,5 +150,6 @@ public record Machine(
   string Link,
   string Cpu,
   int Cores,
-  double RamGiB
+  double RamGiB,
+  string Driver = ""
 );

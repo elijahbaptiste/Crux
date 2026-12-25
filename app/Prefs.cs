@@ -15,4 +15,6 @@ public class Prefs {
 
   public double VramGiB { get; set; }
   public bool VramAsked { get; set; }
+
+  public bool CommunityAsked { get; set; }
 }
