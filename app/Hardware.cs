@@ -55,7 +55,8 @@ public static class Hardware {
   public static string Report(
     Machine m,
     IReadOnlyList<Model> models,
-    IReadOnlyList<Trial> history
+    IReadOnlyList<Trial> history,
+    Func<Model, string> fit = null
   ) {
     var lines = new List<string> {
       $"Graphics card: {m.Gpu}, {m.VramGiB:0} GB, link {m.Link}" + $" (as Windows reports it)",
@@ -78,7 +79,9 @@ public static class Hardware {
         .LastOrDefault();
       lines.Add(
         $"  {Path.GetFileName(model.Files[0].Path)} ({model.Size / 1e9:0.0}"
-          + $" GB): {Models.Fit(model.Size, m.RamGiB, m.VramGiB)}. "
+          + $" GB): "
+          + (fit?.Invoke(model) ?? Models.Fit(model.Size, m.RamGiB, m.VramGiB))
+          + ". "
           + (
             best == null
               ? "Speed not measured, run the auto-tuner."

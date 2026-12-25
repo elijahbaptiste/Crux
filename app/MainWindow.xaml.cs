@@ -96,6 +96,7 @@ public partial class MainWindow : Window {
     FillProfiles();
 
     WireModelsButton();
+    WireFitButton();
     WireToolButtons();
     OpenApi.Click += (_, _) => {
       ShowApiWindow();
@@ -202,7 +203,8 @@ public partial class MainWindow : Window {
           _prefs.ModelFolders = scan;
           _prefs.DownloadFolder = into;
           SavePrefs();
-        }
+        },
+        Estimates()
       ) {
         Owner = this,
       }.Show();
@@ -2385,6 +2387,7 @@ public partial class MainWindow : Window {
         ? "Changed since the profile was saved. Type a name and press Save as to " + "keep it."
       : "Matches the selected profile.";
     DeleteProfile.IsEnabled = _saved.ContainsKey(_prefs.Profile ?? "");
+    ShowFit();
   }
 
   void FillProfiles() {

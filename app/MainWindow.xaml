@@ -96,6 +96,10 @@
                         <TextBox x:Name="Search" AutomationProperties.Name="Find a setting" ToolTip="Find a setting"/>
                     </DockPanel>
                     <TextBlock x:Name="ProfileState" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource T3}"/>
+                    <DockPanel x:Name="FitPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                        <Button DockPanel.Dock="Right" x:Name="FitButton" Content="Will it run?" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="FitText" AutomationProperties.Name="Will it run" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource T2}"/>
+                    </DockPanel>
                 </StackPanel>
                 <TabControl x:Name="SettingsTabs" Margin="8,0,8,8"/>
             </DockPanel>

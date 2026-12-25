@@ -239,14 +239,27 @@ public partial class OptimizeWindow : Window {
       report.Text = "Reading your hardware…";
       try {
         var machine = await Hardware.Read();
+        var values = new Dictionary<string, string>(_values);
+        var pc = PcReader.Read(values, _engine.Status != Engine.State.Off, App.Data);
         report.Text = await Task.Run(() =>
-          Hardware.Report(machine, Models.Local(_modelFolders), Tuner.History(App.Data))
+          Hardware.Report(machine, Models.Local(_modelFolders), Tuner.History(App.Data), model =>
+            Judged(model, values, pc)
+          )
         );
       } catch (Exception e) {
         report.Text = "Could not read the hardware: " + e.Message;
       }
       look.IsEnabled = true;
     };
+  }
+
+  static string Judged(Model model, Dictionary<string, string> values, Pc pc) {
+    var shape = ModelReader.Local(model.Files.Select(f => f.Path).ToList());
+    if (shape == null) {
+      return null;
+    }
+    var estimate = Estimate.Of(new(model.Files[0].Path, model.Size, shape, values), pc);
+    return estimate.Use == null ? null : estimate.Headline + " with your settings (estimated)";
   }
 
   void AddQualityTab() {

@@ -20,6 +20,7 @@ public class ModelWindow : Window {
   readonly Action<string> _use;
   readonly Action<string> _useImages;
   readonly TabControl _tabs;
+  readonly EstimateHost _estimates;
 
   CancellationTokenSource _download;
 
@@ -31,9 +32,11 @@ public class ModelWindow : Window {
     string downloadFolder,
     Action<string> use,
     Action<string> useImages,
-    Action<List<string>, string> saveFolders
+    Action<List<string>, string> saveFolders,
+    EstimateHost estimates
   ) {
     this._use = use;
+    _estimates = estimates;
     _saveFolders = saveFolders;
     this._useImages = useImages;
     Title = "Models";
@@ -150,7 +153,7 @@ public class ModelWindow : Window {
     return t;
   }
 
-  FrameworkElement Card(Model m, string name, string button, Action<Button> click) {
+  FrameworkElement Card(Model m, string name, string button, Action<Button> click, string repo) {
     double ram = Memory.Read().TotalGiB;
     var row = new DockPanel { Margin = new Thickness(0, 8, 8, 8) };
     var b = new Button {
@@ -168,17 +171,54 @@ public class ModelWindow : Window {
     if (name.Contains('\\') || name.Contains('/')) {
       text.Children.Add(Line(name, "T3", 11));
     }
-    text.Children.Add(
-      Line(
-        $"{m.Size / 1e9:0.0} GB · "
-          + $"{Models.Fit(m.Size, ram, Specs.VramGiB > 0 ? Specs.VramGiB : 8)}"
-          + (m.Files.Count > 1 ? $" · {m.Files.Count} parts" : ""),
-        "T3",
-        12
-      )
-    );
+    string parts = m.Files.Count > 1 ? $" · {m.Files.Count} parts" : "";
+    string rough = Models.Fit(m.Size, ram, Specs.VramGiB > 0 ? Specs.VramGiB : 8);
+    var fit = Line($"{m.Size / 1e9:0.0} GB · {rough}{parts}", "T3", 12);
+    text.Children.Add(fit);
+    if (!Path.GetFileName(name).Contains("mmproj", StringComparison.OrdinalIgnoreCase)) {
+      var ask = new Button {
+        Content = "Will it run?",
+        FontSize = 12,
+        Padding = new Thickness(8, 2, 8, 2),
+        HorizontalAlignment = HorizontalAlignment.Left,
+        Margin = new Thickness(0, 4, 0, 0),
+      };
+      AutomationProperties.SetName(ask, "Will it run? " + name);
+      ask.Click += async (_, _) => await ShowEstimate(m, repo, ask);
+      text.Children.Add(ask);
+      if (repo == null) {
+        _ = Judge(m, fit, parts);
+      }
+    }
     row.Children.Add(text);
     return row;
+  }
+
+  async Task Judge(Model m, TextBlock line, string parts) {
+    var values = _estimates.Values();
+    var pc = _estimates.Pc();
+    var shape = await Task.Run(() => ModelReader.Local(m.Files.Select(f => f.Path).ToList()));
+    if (shape == null) {
+      return;
+    }
+    var estimate = Estimate.Of(new(m.Files[0].Path, m.Size, shape, values), pc);
+    line.Text = $"{m.Size / 1e9:0.0} GB · {estimate.Headline} (estimated){parts}";
+  }
+
+  async Task ShowEstimate(Model m, string repo, Button ask) {
+    ask.IsEnabled = false;
+    _status.Text = "Reading the model's details…";
+    try {
+      var shape =
+        repo == null
+          ? await Task.Run(() => ModelReader.Local(m.Files.Select(f => f.Path).ToList()))
+          : await ModelReader.Remote(repo, m, CancellationToken.None);
+      _status.Text = "";
+      new EstimateWindow(_estimates, m.Files[0].Path, m.Size, shape) { Owner = this }.Show();
+    } catch (Exception e) {
+      _status.Text = "Could not make an estimate: " + e.Message;
+    }
+    ask.IsEnabled = true;
   }
 
   async Task ShowLocal(List<string> scan, string current) {
@@ -204,7 +244,8 @@ public class ModelWindow : Window {
               _use(current);
             }
             Close();
-          }
+          },
+          null
         )
       );
     }
@@ -246,7 +287,7 @@ public class ModelWindow : Window {
     _files.Children.Clear();
     try {
       foreach (var m in await Models.Files(repo, CancellationToken.None)) {
-        _files.Children.Add(Card(m, m.Name, "Download", async b => await Get(repo, m, b)));
+        _files.Children.Add(Card(m, m.Name, "Download", async b => await Get(repo, m, b), repo));
       }
       _status.Text = repo;
     } catch (Exception e) {
