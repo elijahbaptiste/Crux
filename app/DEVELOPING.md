@@ -127,7 +127,7 @@ GitHub's machines have no graphics card, and connecting your own PC to a public 
 
 The job **All checks passed** succeeds only when every other job did. It is the one check to require in the branch rule for `main`. A new job must be added to its `needs` list.
 
-The workflow also scans the C# code and the workflows with CodeQL. Dependabot proposes updates to the actions, NuGet packages and .NET SDK each week. Actions are pinned to commit hashes, and the SDK version is in `.github/dotnet/global.json`.
+The workflow also scans the C# code and the workflows with CodeQL. Dependabot proposes updates to the actions, NuGet packages and .NET SDK each week. Actions are pinned to commit hashes, and the SDK version is in `ci/global.json`.
 
 No model is loaded and the GPU is not used. Run one check at a time.
 
