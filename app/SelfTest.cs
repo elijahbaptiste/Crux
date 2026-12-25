@@ -1045,6 +1045,21 @@ static class SelfTest {
   }
 
   static void QuantizeTest(Action<bool, string> check) {
+    bool refused = CheckQuantizeArguments(check);
+    string exe = Quantizer.Tool("llama-quantize");
+    if (!File.Exists(exe)) {
+      check(
+        _ci,
+        _ci
+          ? "skipped: llama-quantize is not on a CI machine"
+          : "llama-quantize.exe is in the engine folder"
+      );
+      return;
+    }
+    refused = CheckTinyModelQuantizing(check, refused, exe);
+  }
+
+  static bool CheckQuantizeArguments(Action<bool, string> check) {
     check(
       Quantizer.Rules("attn_v=q8_0\r\n\n ffn_up.*=q6_k").Count == 2,
       "layer rules are read one per line"
@@ -1070,16 +1085,10 @@ static class SelfTest {
       tooLittle = true;
     }
     check(tooLittle, "a matrix is not built from a handful of words");
-    string exe = Quantizer.Tool("llama-quantize");
-    if (!File.Exists(exe)) {
-      check(
-        _ci,
-        _ci
-          ? "skipped: llama-quantize is not on a CI machine"
-          : "llama-quantize.exe is in the engine folder"
-      );
-      return;
-    }
+    return refused;
+  }
+
+  static bool CheckTinyModelQuantizing(Action<bool, string> check, bool refused, string exe) {
     string work = Directory.CreateTempSubdirectory().FullName;
     string source = Path.Combine(work, "tiny-f16.gguf");
     string target = Path.Combine(work, "tiny-q4.gguf");
@@ -1160,6 +1169,7 @@ static class SelfTest {
       "a broken source fails and leaves nothing behind"
     );
     Directory.Delete(work, true);
+    return refused;
   }
 
   static void TinyModel(string path) {
@@ -1337,6 +1347,32 @@ static class SelfTest {
     var none = CancellationToken.None;
     string slots = Directory.CreateTempSubdirectory().FullName;
     string fakeExe = Path.Combine(dir, "llama-server.exe");
+    CheckOptionList(check, fakeExe);
+    var problems = await engine.Start(dir, v, slots, none).ConfigureAwait(false);
+    check(
+      problems.Count == 0 && engine.Status == Engine.State.Ready,
+      "loads and waits for /health " + string.Join(" ", problems)
+    );
+    CancellationTokenSource stop = await CheckStreaming(check, engine, none, slots);
+    int pid = System.Diagnostics.Process.GetProcessesByName("llama-server").Single().Id;
+    engine.Stop();
+    check(
+      engine.Status == Engine.State.Off
+        && System.Diagnostics.Process.GetProcessesByName("llama-server").All(p => p.Id != pid),
+      "unload ends the engine process"
+    );
+    await CheckDownloads(dir, check, v, engine, none, slots);
+    await Optimize(dir, v, check).ConfigureAwait(false);
+    await CheckSummaries(dir, check, v, engine, none, slots);
+    v["minFreeStart"] = "999";
+    check(
+      (await engine.Start(dir, v, slots, none).ConfigureAwait(false)).Count == 1,
+      "refuses to load without enough free RAM"
+    );
+    Directory.Delete(slots, true);
+  }
+
+  static void CheckOptionList(Action<bool, string> check, string fakeExe) {
     var plain = Engines.ReadFlags(fakeExe);
     check(
       plain != null
@@ -1354,11 +1390,14 @@ static class SelfTest {
     );
     Environment.SetEnvironmentVariable("FAKE_CRUX", null);
     Environment.SetEnvironmentVariable("FAKE_HOTSWITCH", null);
-    var problems = await engine.Start(dir, v, slots, none).ConfigureAwait(false);
-    check(
-      problems.Count == 0 && engine.Status == Engine.State.Ready,
-      "loads and waits for /health " + string.Join(" ", problems)
-    );
+  }
+
+  static async Task<CancellationTokenSource> CheckStreaming(
+    Action<bool, string> check,
+    Engine engine,
+    CancellationToken none,
+    string slots
+  ) {
     var messages = new System.Text.Json.Nodes.JsonArray(
       new System.Text.Json.Nodes.JsonObject { ["role"] = "user", ["content"] = "hi" }
     );
@@ -1395,13 +1434,17 @@ static class SelfTest {
       engine.Hits == 30 && engine.Misses == 10,
       "totals expert cache hits from the engine log"
     );
-    int pid = System.Diagnostics.Process.GetProcessesByName("llama-server").Single().Id;
-    engine.Stop();
-    check(
-      engine.Status == Engine.State.Off
-        && System.Diagnostics.Process.GetProcessesByName("llama-server").All(p => p.Id != pid),
-      "unload ends the engine process"
-    );
+    return stop;
+  }
+
+  static async Task CheckDownloads(
+    string dir,
+    Action<bool, string> check,
+    Dictionary<string, string> v,
+    Engine engine,
+    CancellationToken none,
+    string slots
+  ) {
     byte[] blob = Enumerable.Range(0, 5000).Select(i => (byte)i).ToArray();
     string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(blob));
     await engine.Start(dir, v, slots, none).ConfigureAwait(false);
@@ -1436,7 +1479,16 @@ static class SelfTest {
       "download with a wrong checksum is deleted"
     );
     engine.Stop();
-    await Optimize(dir, v, check).ConfigureAwait(false);
+  }
+
+  static async Task CheckSummaries(
+    string dir,
+    Action<bool, string> check,
+    Dictionary<string, string> v,
+    Engine engine,
+    CancellationToken none,
+    string slots
+  ) {
     var talk = Enumerable
       .Range(0, 10)
       .Select(i => new Msg { Role = i % 2 == 0 ? "user" : "assistant", Content = "turn " + i })
@@ -1456,12 +1508,6 @@ static class SelfTest {
       "older turns are summarized by the model"
     );
     engine.Stop();
-    v["minFreeStart"] = "999";
-    check(
-      (await engine.Start(dir, v, slots, none).ConfigureAwait(false)).Count == 1,
-      "refuses to load without enough free RAM"
-    );
-    Directory.Delete(slots, true);
   }
 
   static readonly List<string> _log = new();

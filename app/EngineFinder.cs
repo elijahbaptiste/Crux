@@ -154,6 +154,18 @@ public static class EngineFinder {
     var probes = Servers.Select(s => Probe(s.Url, cancel)).ToArray();
     await Task.WhenAll(probes);
 
+    await AddEngineBuilds(appRoot, cancel, found);
+    for (int i = 0; i < Servers.Length; i++) {
+      AddServer(local, programs, home, found, probes, i);
+    }
+    return found;
+  }
+
+  static async Task AddEngineBuilds(
+    string appRoot,
+    CancellationToken cancel,
+    List<Candidate> found
+  ) {
     var folders = await Task.Run(
       () =>
         LlamaRoots(appRoot)
@@ -224,77 +236,84 @@ public static class EngineFinder {
         )
       );
     }
-    for (int i = 0; i < Servers.Length; i++) {
-      var (kind, name, url) = Servers[i];
-      var (up, who) = probes[i].Result;
-      string[] programs_ = kind switch {
-        "ollama" => new[] {
-          Path.Combine(local, "Programs", "Ollama", "ollama app.exe"),
-          Path.Combine(local, "Programs", "Ollama", "ollama.exe"),
-          Path.Combine(programs, "Ollama", "ollama.exe"),
-        },
-        "lmstudio" => new[] {
-          Path.Combine(local, "Programs", "LM Studio", "LM Studio.exe"),
-          Path.Combine(programs, "LM Studio", "LM Studio.exe"),
-        },
-        _ => Array.Empty<string>(),
-      };
-      string exe = local == "" ? null : programs_.FirstOrDefault(File.Exists);
-      if (kind == "koboldcpp" && home != "") {
-        exe = new[] { "Downloads", "Desktop", "Documents" }
-          .Select(d => Path.Combine(home, d))
-          .Where(Directory.Exists)
-          .SelectMany(d => {
-            try {
-              return Directory.GetFiles(d, "koboldcpp*.exe");
-            } catch {
-              return Array.Empty<string>();
-            }
-          })
-          .FirstOrDefault();
-      }
-      string page = kind switch {
-        "ollama" => OllamaPage,
-        "lmstudio" => LmStudioPage,
-        _ => KoboldPage,
-      };
-      if (up && (who == kind || who == "")) {
-        found.Add(new(kind, name, Found.Ready, null, url, exe, $"Running at {url}.", null));
-      } else if (exe != null) {
-        found.Add(
-          new(
-            kind,
-            name,
-            Found.Installed,
-            Path.GetDirectoryName(exe),
-            url,
-            exe,
-            kind == "lmstudio"
-              ? "Installed, but its server is not running. Start it, then turn on the "
-                + "server in LM Studio's Developer tab."
-              : "Installed, but not running.",
-            null
-          )
-        );
-      } else {
-        found.Add(
-          new(
-            kind,
-            name,
-            Found.NotFound,
-            null,
-            url,
-            null,
-            kind == "koboldcpp"
-              ? "Not found in Downloads, Desktop or Documents. If you have it "
-                + "elsewhere, start it and use \"Add a server\" below."
-              : "Not found.",
-            page
-          )
-        );
-      }
+  }
+
+  static void AddServer(
+    string local,
+    string programs,
+    string home,
+    List<Candidate> found,
+    Task<(bool Up, string Who)>[] probes,
+    int i
+  ) {
+    var (kind, name, url) = Servers[i];
+    var (up, who) = probes[i].Result;
+    string[] programs_ = kind switch {
+      "ollama" => new[] {
+        Path.Combine(local, "Programs", "Ollama", "ollama app.exe"),
+        Path.Combine(local, "Programs", "Ollama", "ollama.exe"),
+        Path.Combine(programs, "Ollama", "ollama.exe"),
+      },
+      "lmstudio" => new[] {
+        Path.Combine(local, "Programs", "LM Studio", "LM Studio.exe"),
+        Path.Combine(programs, "LM Studio", "LM Studio.exe"),
+      },
+      _ => Array.Empty<string>(),
+    };
+    string exe = local == "" ? null : programs_.FirstOrDefault(File.Exists);
+    if (kind == "koboldcpp" && home != "") {
+      exe = new[] { "Downloads", "Desktop", "Documents" }
+        .Select(d => Path.Combine(home, d))
+        .Where(Directory.Exists)
+        .SelectMany(d => {
+          try {
+            return Directory.GetFiles(d, "koboldcpp*.exe");
+          } catch {
+            return Array.Empty<string>();
+          }
+        })
+        .FirstOrDefault();
     }
-    return found;
+    string page = kind switch {
+      "ollama" => OllamaPage,
+      "lmstudio" => LmStudioPage,
+      _ => KoboldPage,
+    };
+    if (up && (who == kind || who == "")) {
+      found.Add(new(kind, name, Found.Ready, null, url, exe, $"Running at {url}.", null));
+    } else if (exe != null) {
+      found.Add(
+        new(
+          kind,
+          name,
+          Found.Installed,
+          Path.GetDirectoryName(exe),
+          url,
+          exe,
+          kind == "lmstudio"
+            ? "Installed, but its server is not running. Start it, then turn on the "
+              + "server in LM Studio's Developer tab."
+            : "Installed, but not running.",
+          null
+        )
+      );
+    } else {
+      found.Add(
+        new(
+          kind,
+          name,
+          Found.NotFound,
+          null,
+          url,
+          null,
+          kind == "koboldcpp"
+            ? "Not found in Downloads, Desktop or Documents. If you have it "
+              + "elsewhere, start it and use \"Add a server\" below."
+            : "Not found.",
+          page
+        )
+      );
+    }
   }
 
   public static async Task<string> Start(Candidate c, CancellationToken cancel) {
