@@ -352,6 +352,7 @@ public sealed class Tuner {
       )
     );
     Store.Save(_results, all.TakeLast(500).ToList());
+    SpeedBook.Record(_data, v, prompt, reply, Specs.GpuName);
     _say(
       $"{change}: "
         + $"{(prompt > 0 ? $"reads {prompt:0} tok/s, writes {reply:0.0} tok/s, " : "")}"

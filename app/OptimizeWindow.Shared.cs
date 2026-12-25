@@ -58,6 +58,7 @@ public partial class OptimizeWindow {
     output.Text = "Reading your hardware and asking GitHub…";
     var machine = await Hardware.Read();
     var (results, skipped) = await Community.Fetch(machine.Gpu, Community.Download, cancel);
+    PcReader.KeepCommunity(App.Data, results);
     var shown = Community.Suggest(results, machine, _values.GetValueOrDefault("model", ""));
     output.Text =
       shown.Count == 0
@@ -164,6 +165,13 @@ public partial class OptimizeWindow {
       cancel
     );
     _measured = result;
+    SpeedBook.Record(
+      App.Data,
+      values,
+      result.Measured.PromptPerSecond,
+      result.Measured.ReplyPerSecond,
+      machine.Gpu
+    );
     _unshared = SharedResult.Unshared(values);
     card.Source = BenchmarkCard.Draw(result, _unshared);
     card.Visibility = Visibility.Visible;

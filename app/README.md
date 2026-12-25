@@ -13,6 +13,7 @@ It comes with CruxVK, an engine built on llama.cpp and aimed at older AMD graphi
 - Chat, edit your messages and try another answer.
 - Attach text files, PDFs, Office documents and images (images need a model that can see them).
 - Search for models on Hugging Face and download them inside the app.
+- Ask **Will it run?** before you load or download a model. The answer follows your settings and the memory that is free now, and suggests changes when the model does not fit. It is an estimate, and every number says where it came from.
 - Let the app warn you, or stop the model, before your PC runs out of memory.
 - Save settings as profiles and share them.
 - Find settings other people measured on the same graphics card, and share your own.
@@ -44,6 +45,7 @@ CruxDesk has no accounts and no usage tracking. It goes online only to:
 
 - check GitHub for a new version when it opens (turn off with **Check when I open the app**),
 - search and download models from Hugging Face when you ask,
+- read the start of a model file on Hugging Face when you press **Will it run?** for a model you have not downloaded,
 - download an update when you agree to it,
 - download settings other people measured, from this project on GitHub, when you ask or agree. Nothing about your PC is sent, but GitHub can see which files are asked for, and their names include the graphics card.
 

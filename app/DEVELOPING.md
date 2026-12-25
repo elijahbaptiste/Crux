@@ -10,6 +10,7 @@ CruxDesk has not yet been run with a real model and this engine build. Its check
 - **Chat:** markdown replies, edit, regenerate and branch. PDF, Office, text and image attachments, keyword folder search, and tools that ask before changing anything.
 - **Models:** find the GGUF files on your PC or download them from Hugging Face.
 - **Engines:** CruxVK, a llama.cpp build of your choice, or a server that is already running. The Settings page shows only the options the chosen engine understands (see below).
+- **Will it run?:** reads the GGUF header (names and sizes of the tensors), adds up what your settings put on the card and in memory, and compares that with what is free. Speed comes from your own tuner and benchmark runs first, then shared results, then a rough range for known cards. It never changes the safety limits.
 - **Settings:** the engine's options and optimizations, saved as named profiles. Grouped in drop-downs, with niche options under Advanced. Export and import share a profile; an imported one can only change speed and reply settings.
 - **Safety:** RAM and video memory are checked before loading, and a watchdog stops the engine if memory runs low. The limits scale from your RAM and graphics card unless you set them.
 - **Performance:** writing speed, memory use and pauses for each reply.
