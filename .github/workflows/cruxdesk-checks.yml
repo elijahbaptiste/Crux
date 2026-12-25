@@ -26,7 +26,7 @@ jobs:
         shell: pwsh
         working-directory: app
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/dotnet
       - name: Build
         run: dotnet build tests\CruxDesk.Tests -c Release
@@ -48,7 +48,7 @@ jobs:
     env:
       CRUXDESK_CI: '1'
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - uses: ./.github/actions/dotnet
 
@@ -84,7 +84,7 @@ jobs:
 
       - name: Keep the reports
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: cruxdesk-check-reports
           path: |
@@ -101,7 +101,7 @@ jobs:
         shell: pwsh
         working-directory: app
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/dotnet
       - name: Build
         run: dotnet build tests\CruxDesk.Tests -c Release
@@ -159,7 +159,7 @@ jobs:
           }
       - name: Keep the results and screen pictures
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: cruxdesk-test-results
           path: |
@@ -176,7 +176,7 @@ jobs:
         shell: pwsh
         working-directory: app
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/dotnet
       - name: Build
         run: dotnet build tests\CruxDesk.UserTests -c Release
@@ -184,7 +184,7 @@ jobs:
         run: dotnet test tests\CruxDesk.UserTests -c Release --no-build --logger "trx;LogFileName=user.trx" --logger "console;verbosity=normal" --blame-hang-timeout 3m --results-directory results
       - name: Keep the results and failure pictures
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: cruxdesk-user-test-results
           path: |
@@ -201,7 +201,7 @@ jobs:
         shell: pwsh
         working-directory: app
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/dotnet
       - name: Build
         run: dotnet build tests\CruxDesk.Tests -c Release
@@ -214,7 +214,7 @@ jobs:
       - name: Screen fingerprints
         if: always()
         run: Get-Content results\visual-actual.txt -ErrorAction SilentlyContinue
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: cruxdesk-visual-results
@@ -230,7 +230,7 @@ jobs:
         shell: pwsh
         working-directory: app
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/dotnet
       - name: Build
         run: dotnet build tests\CruxDesk.Tests -c Release
@@ -256,7 +256,7 @@ jobs:
         shell: pwsh
         working-directory: app
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/dotnet
       - name: Build
         run: dotnet build tests\CruxDesk.Tests -c Release
@@ -278,7 +278,7 @@ jobs:
     env:
       CRUXDESK_CI: '1'
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/dotnet
       - name: Build the stand-in engine
         run: dotnet build tests\FakeEngine -c Release
@@ -298,7 +298,7 @@ jobs:
           --blame-hang-timeout 10m --results-directory results
       - name: Keep the results
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: cruxdesk-package-results
           path: app/results
@@ -316,7 +316,7 @@ jobs:
       matrix:
         language: [ csharp, actions ]
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           languages: ${{ matrix.language }}
