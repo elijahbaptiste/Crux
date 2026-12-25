@@ -11,7 +11,10 @@
 
         <Border Background="{DynamicResource Bg0}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
             <DockPanel Margin="12">
-                <TextBlock DockPanel.Dock="Top" Text="CruxDesk" FontSize="16" FontWeight="SemiBold" Margin="8,8,0,16" Foreground="{DynamicResource T1}"/>
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,8,0,16">
+                    <Image Source="{StaticResource IconSmall}" Width="22" Height="22" Margin="0,0,8,0"/>
+                    <TextBlock Text="CruxDesk" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource T1}"/>
+                </StackPanel>
                 <Button DockPanel.Dock="Top" x:Name="NewChat" Style="{StaticResource Nav}" Tag="&#xE710;" Content="New chat" ToolTip="Ctrl+N" Margin="0,0,0,16"/>
                 <StackPanel DockPanel.Dock="Bottom">
                     <Border Height="1" Background="{DynamicResource Line}" Margin="0,8"/>

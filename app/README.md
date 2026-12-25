@@ -1,3 +1,5 @@
+<img src="icon.svg" alt="" width="96">
+
 # CruxDesk
 
 CruxDesk is a Windows app for chatting with AI models that run on your own PC. You download a model once, and your chats are processed on your computer instead of by an online service.

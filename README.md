@@ -1,3 +1,5 @@
+<img src="app/icon.svg" alt="" width="96">
+
 # CruxDesk
 
 A Windows app for running AI models on your own PC, and CruxVK, an engine built to make older AMD graphics cards useful for them.

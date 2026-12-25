@@ -763,6 +763,15 @@ public partial class MainWindow : Window {
     }
   }
 
+  Image Logo(double size) =>
+    new() {
+      Source = (ImageSource)FindResource("Icon"),
+      Width = size,
+      Height = size,
+      HorizontalAlignment = HorizontalAlignment.Left,
+      Margin = new Thickness(0, 0, 0, 12),
+    };
+
   static TextBlock Text(string s, string brush = "T1", double size = 14) {
     var t = new TextBlock {
       Text = s,
@@ -949,6 +958,7 @@ public partial class MainWindow : Window {
   void RenderChat() {
     Messages.Children.Clear();
     if (_chat.Messages.Count == 0) {
+      Messages.Children.Add(Logo(64));
       Messages.Children.Add(Text("New chat", "T1", 30));
       Messages.Children.Add(
         Text(
