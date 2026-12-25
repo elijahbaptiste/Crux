@@ -2,16 +2,16 @@ name: CruxDesk checks
 
 on:
   workflow_dispatch:
+  workflow_call:
   push:
-    branches: [ main, cruxdesk-testing-main ]
+    branches: [ main ]
   pull_request:
-    paths: [ 'app/**', '.github/workflows/cruxdesk-checks.yml' ]
   schedule:
     - cron: '0 7 * * *'
     - cron: '0 8 * * 0'
 
 concurrency:
-  group: cruxdesk-checks-${{ github.ref }}
+  group: cruxdesk-checks-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -26,10 +26,8 @@ jobs:
         shell: pwsh
         working-directory: app
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: ./.github/actions/dotnet
       - name: Build
         run: dotnet build tests\CruxDesk.Tests -c Release
       - name: Smoke tests
@@ -50,11 +48,9 @@ jobs:
     env:
       CRUXDESK_CI: '1'
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
 
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
+      - uses: ./.github/actions/dotnet
 
       - name: Build the app
         run: dotnet build CruxDesk.csproj -c Release
@@ -88,7 +84,7 @@ jobs:
 
       - name: Keep the reports
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: cruxdesk-check-reports
           path: |
@@ -105,14 +101,23 @@ jobs:
         shell: pwsh
         working-directory: app
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: ./.github/actions/dotnet
       - name: Build
         run: dotnet build tests\CruxDesk.Tests -c Release
       - name: Regression tests
         run: dotnet test tests\CruxDesk.Tests -c Release --no-build --filter Category=Regression --logger "trx;LogFileName=regression.trx" --logger "console;verbosity=normal" --collect "XPlat Code Coverage" --results-directory results
+      - name: Coverage minimum
+        if: success() || failure()
+        env:
+          MINIMUM_LINES: '32'
+        run: |
+          $report = Get-ChildItem results -Recurse -Filter coverage.cobertura.xml | Select-Object -First 1
+          if (-not $report) { throw 'No coverage report was written.' }
+          $xml = [xml](Get-Content $report.FullName)
+          $lines = [math]::Round(100 * [double]$xml.coverage.'line-rate', 2)
+          "Line coverage of the regression tests: $lines% (minimum $env:MINIMUM_LINES%)"
+          if ($lines -lt [double]$env:MINIMUM_LINES) { throw "Line coverage fell to $lines%, below $env:MINIMUM_LINES%." }
       - name: System tests
         if: success() || failure()
         run: dotnet test tests\CruxDesk.Tests -c Release --no-build --filter Category=System --logger "trx;LogFileName=system.trx" --logger "console;verbosity=normal" --blame-hang-timeout 5m --results-directory results
@@ -154,7 +159,7 @@ jobs:
           }
       - name: Keep the results and screen pictures
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: cruxdesk-test-results
           path: |
@@ -171,17 +176,15 @@ jobs:
         shell: pwsh
         working-directory: app
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: ./.github/actions/dotnet
       - name: Build
         run: dotnet build tests\CruxDesk.UserTests -c Release
       - name: User tests
         run: dotnet test tests\CruxDesk.UserTests -c Release --no-build --logger "trx;LogFileName=user.trx" --logger "console;verbosity=normal" --blame-hang-timeout 3m --results-directory results
       - name: Keep the results and failure pictures
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: cruxdesk-user-test-results
           path: |
@@ -198,10 +201,8 @@ jobs:
         shell: pwsh
         working-directory: app
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: ./.github/actions/dotnet
       - name: Build
         run: dotnet build tests\CruxDesk.Tests -c Release
       - name: Visual regression tests
@@ -213,7 +214,7 @@ jobs:
       - name: Screen fingerprints
         if: always()
         run: Get-Content results\visual-actual.txt -ErrorAction SilentlyContinue
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
           name: cruxdesk-visual-results
@@ -229,10 +230,8 @@ jobs:
         shell: pwsh
         working-directory: app
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: ./.github/actions/dotnet
       - name: Build
         run: dotnet build tests\CruxDesk.Tests -c Release
       - name: Stress and soak tests
@@ -257,10 +256,8 @@ jobs:
         shell: pwsh
         working-directory: app
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: ./.github/actions/dotnet
       - name: Build
         run: dotnet build tests\CruxDesk.Tests -c Release
       - name: Start and engine tests
@@ -269,3 +266,77 @@ jobs:
           dotnet test tests\CruxDesk.Tests -c Release --no-build --filter "Category=Smoke|Category=System"
           --logger "trx;LogFileName=compatibility.trx" --logger "console;verbosity=normal"
           --blame-hang-timeout 45m --results-directory results
+
+  package:
+    needs: smoke
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: app
+    env:
+      CRUXDESK_CI: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: ./.github/actions/dotnet
+      - name: Build the stand-in engine
+        run: dotnet build tests\FakeEngine -c Release
+      - name: Build two test-only packages
+        run: |
+          $engine = 'tests\FakeEngine\bin\Release\net10.0'
+          .\publish.ps1 -Out dist\old -Version 0.0.0 -Engine $engine -TestOnly
+          .\publish.ps1 -Out dist\new -Version 999.0.0 -Engine $engine -TestOnly
+      - name: Start, install and update from the packaged zip
+        env:
+          CRUXDESK_OLD_PACKAGE: ${{ github.workspace }}\app\dist\old\CruxDesk-TEST-ONLY.zip
+          CRUXDESK_PACKAGE: ${{ github.workspace }}\app\dist\new\CruxDesk-TEST-ONLY.zip
+          CRUXDESK_PACKAGE_VERSION: 999.0.0
+        run: >
+          dotnet test tests\CruxDesk.Tests -c Release --filter "Category=Package"
+          --logger "trx;LogFileName=package.trx" --logger "console;verbosity=normal"
+          --blame-hang-timeout 10m --results-directory results
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: cruxdesk-package-results
+          path: app/results
+          if-no-files-found: ignore
+
+  code-scan:
+    name: Code scanning (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ csharp, actions ]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          category: /language:${{ matrix.language }}
+
+  all-checks:
+    name: All checks passed
+    needs: [ smoke, checks, tests, user-tests, visual, stress, compatibility, package, code-scan ]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - shell: pwsh
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          $needs = $env:NEEDS | ConvertFrom-Json -AsHashtable
+          $needs.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key): $($_.Value.result)" }
+          if ($needs.Values | Where-Object { $_.result -ne 'success' }) { throw 'Not every check passed.' }

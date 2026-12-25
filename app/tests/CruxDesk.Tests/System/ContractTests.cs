@@ -49,16 +49,16 @@ public class ContractTests : IDisposable {
 
   [Fact]
   public async Task Hugging_Face_still_answers_in_the_shape_the_app_reads() {
-    var found = await Models.Search("qwen gguf", default);
+    var found = await Live.Call(() => Models.Search("qwen gguf", default));
     Assert.NotEmpty(found);
     Assert.All(found, f => Assert.Contains("/", f.Id));
-    var files = await Models.Files(found[0].Id, default);
+    var files = await Live.Call(() => Models.Files(found[0].Id, default));
     Assert.NotEmpty(files);
   }
 
   [Fact]
   public async Task GitHub_still_answers_in_the_shape_the_updater_reads() {
-    var release = await Updater.Check(default);
+    var release = await Live.Call(() => Updater.Check(default));
     Assert.True(release == null || release.Version > Updater.Current);
   }
 }

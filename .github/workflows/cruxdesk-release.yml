@@ -1,0 +1,120 @@
+name: CruxDesk release
+
+on:
+  push:
+    tags: [ 'cruxdesk-v*' ]
+
+concurrency:
+  group: cruxdesk-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  ready:
+    name: Check the tag and the engine files
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+      - name: Check the tag
+        id: tag
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_NAME -notmatch '^cruxdesk-v(\d+\.\d+\.\d+)$') { throw 'A release tag looks like cruxdesk-v1.2.3. Nothing was released.' }
+          "version=$($Matches[1])" >> $env:GITHUB_OUTPUT
+          git merge-base --is-ancestor $env:GITHUB_SHA origin/main
+          if ($LASTEXITCODE) { throw 'The tagged commit is not on main. Nothing was released.' }
+      - name: Check that the engine files are there
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .\app\tools\get-engine.ps1
+
+  checks:
+    needs: ready
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/cruxdesk-checks.yml
+
+  build:
+    name: Build and test the download
+    needs: [ ready, checks ]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: app
+    env:
+      CRUXDESK_CI: '1'
+      VERSION: ${{ needs.ready.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: ./.github/actions/dotnet
+      - name: Fetch the engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .\tools\get-engine.ps1
+      - name: Build the download and an older copy to update from
+        run: |
+          .\publish.ps1 -Out dist\old -Version 0.0.0
+          .\publish.ps1 -Out dist\new -Version $env:VERSION
+      - name: Start, install and update from the packaged zip
+        env:
+          CRUXDESK_OLD_PACKAGE: ${{ github.workspace }}\app\dist\old\CruxDesk.zip
+          CRUXDESK_PACKAGE: ${{ github.workspace }}\app\dist\new\CruxDesk.zip
+          CRUXDESK_PACKAGE_VERSION: ${{ needs.ready.outputs.version }}
+        run: |
+          dotnet build tests\FakeEngine -c Release
+          dotnet test tests\CruxDesk.Tests -c Release --filter "Category=Package" --logger "console;verbosity=normal" --blame-hang-timeout 10m
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: cruxdesk-release
+          path: |
+            app/dist/new/CruxDesk.zip
+            app/dist/new/CruxDesk.zip.sha256
+            app/RELEASE-NOTES.md
+          if-no-files-found: error
+
+  draft:
+    name: Sign the record and draft the release
+    needs: [ ready, build ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: cruxdesk-release
+      - name: Check the checksum
+        working-directory: dist/new
+        run: sha256sum --check CruxDesk.zip.sha256
+      - name: Record where the download was built
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: dist/new/CruxDesk.zip
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.ready.outputs.version }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "A release for $GITHUB_REF_NAME already exists. Delete it, then run this again."
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/new/CruxDesk.zip dist/new/CruxDesk.zip.sha256 \
+            --draft --verify-tag --title "CruxDesk $VERSION" --notes-file RELEASE-NOTES.md
