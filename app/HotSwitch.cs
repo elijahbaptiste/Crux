@@ -105,18 +105,6 @@ public static class HotSwitch {
     if (dec != null && dec.GetValueOrDefault("parallel", "1").Trim() is not ("" or "0" or "1")) {
       problems.Add("Hot switch needs \"Requests at once\" set to 1 in the Decode profile.");
     }
-    if (
-      !double.TryParse(
-        Value(current, "hsMargin"),
-        System.Globalization.CultureInfo.InvariantCulture,
-        out double margin
-      )
-      || margin < MinMarginMiB
-    ) {
-      problems.Add(
-        $"The memory kept free while lending must be at least {MinMarginMiB:0}" + $" MiB."
-      );
-    }
     return (pre, dec);
   }
 

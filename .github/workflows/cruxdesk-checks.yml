@@ -7,6 +7,10 @@ on:
   pull_request:
     paths: [ 'app/**', '.github/workflows/cruxdesk-checks.yml' ]
 
+concurrency:
+  group: cruxdesk-checks-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

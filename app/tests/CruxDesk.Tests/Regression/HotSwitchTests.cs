@@ -77,7 +77,7 @@ public class HotSwitchTests : IDisposable {
   [InlineData("hsPreload", "gone")]
   [InlineData("hsDecode", "gone")]
   public void Unsafe_or_incomplete_choices_are_refused(string key, string value) =>
-    Assert.NotEmpty(Resolve(new(_on) { [key] = value }).Problems);
+    Assert.Single(Resolve(new(_on) { [key] = value }).Problems);
 
   [Theory]
   [InlineData("ubatch", "999999")]
