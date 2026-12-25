@@ -15,7 +15,7 @@ The first release of CruxDesk, a Windows app for running AI models on your own P
 
 - **Not yet tested with a real model.** The automated checks use a stand-in engine.
 - CruxVK has only been measured on an RX Vega 56 (8 GB). Other graphics cards are untested.
-- Hot switch (one profile to read the prompt, another to write the reply) does not work yet: the engine part is not built.
+- Hot switch (one profile to read the prompt, another to write the reply) is hidden until the engine supports it.
 - The Ollama and LM Studio controls were written from their documentation and have not been run against the real programs.
 - The app is not code-signed, so Windows may warn you when you first open it.
 - The source code of the CruxVK engine is not published yet.

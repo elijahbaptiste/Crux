@@ -58,16 +58,14 @@ public class SettingsStories {
     });
 
   [Fact]
-  public void Hot_switch_explains_why_it_is_not_available() =>
+  public void Hot_switch_is_hidden_on_an_engine_without_it() =>
     Desk.Story(
       "hotswitch",
       d => {
         d.Click("OpenSettings");
         d.Type("Search", "hot switch");
-        Desk.Until(
-          () => d.Screen(d.Id("SettingsTabs")).Contains("only available on the CruxVK"),
-          "the explanation"
-        );
+        Thread.Sleep(1000);
+        Assert.DoesNotContain("Use hot switch", d.Screen(d.Id("SettingsTabs")));
       },
       d => d.Settings["engineKind"] = "llamacpp"
     );

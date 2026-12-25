@@ -42,19 +42,10 @@ public static class HotSwitch {
     bool engineSupports,
     Limits limits
   ) {
-    if (Value(current, "hsOn") != "true" || Engines.Of(current) != Family.Crux) {
+    if (!engineSupports || Value(current, "hsOn") != "true" || Engines.Of(current) != Family.Crux) {
       return new HotPlan(false, current, new(), new());
     }
     var problems = new List<string>();
-    if (!engineSupports) {
-      problems.Add(
-        Engines.Flags == null
-          ? "Hot switch is on, but the engine's option list could not be read, so "
-            + "it cannot be checked. Turn hot switch off, or check the engine folder."
-          : "Hot switch is on, but this CruxVK build is too old for it. Turn it "
-            + "off, or use a newer engine."
-      );
-    }
     var (pre, dec) = PickProfiles(current, find, problems);
     double margin = Margin(current, problems);
     if (problems.Count > 0) {
@@ -217,11 +208,8 @@ public static class HotSwitch {
   }
 
   public static IEnumerable<string> Validate(Dictionary<string, string> v) {
-    if (v.GetValueOrDefault("hsOn") != "true") {
+    if (v.GetValueOrDefault("hsOn") != "true" || Engines.Of(v) != Family.Crux || !Supported) {
       yield break;
-    }
-    if (Engines.Of(v) != Family.Crux) {
-      yield return "Hot switch is only available on the CruxVK engine.";
     }
     if (
       double.TryParse(

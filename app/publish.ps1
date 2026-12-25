@@ -7,10 +7,12 @@ if ($LASTEXITCODE) { throw 'publish failed' }
 if (Test-Path "$PSScriptRoot\engine-timeline") { Copy-Item "$PSScriptRoot\engine-timeline" $app -Recurse }
 Copy-Item "$PSScriptRoot\engine" $app -Recurse
 Copy-Item "$PSScriptRoot\install.ps1" $app
-Copy-Item "$PSScriptRoot\README.md", "$PSScriptRoot\SETUP.md", "$PSScriptRoot\DEVELOPING.md", "$PSScriptRoot\RELEASE-NOTES.md", "$PSScriptRoot\THIRD-PARTY-NOTICES.txt", "$PSScriptRoot\icon.svg", "$PSScriptRoot\..\LICENSE" $app
+Copy-Item "$PSScriptRoot\README.md", "$PSScriptRoot\SETUP.md", "$PSScriptRoot\DEVELOPING.md", "$PSScriptRoot\RELEASE-NOTES.md", "$PSScriptRoot\CHANGELOG.md", "$PSScriptRoot\THIRD-PARTY-NOTICES.txt", "$PSScriptRoot\icon.svg", "$PSScriptRoot\..\LICENSE" $app
 $found = Get-ChildItem "$env:ProgramFiles\Microsoft Visual Studio\2022\*\VC\Redist\MSVC\*\x64\Microsoft.VC*\*.dll"
 $runtime = foreach ($name in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'vcomp140.dll') { $found | Where-Object Name -eq $name | Sort-Object FullName | Select-Object -Last 1 }
 if (@($runtime).Count -ne 4) { throw 'The Microsoft C++ runtime files were not found in Visual Studio.' }
 Get-ChildItem $app -Directory -Filter 'engine*' | ForEach-Object { Copy-Item $runtime.FullName $_.FullName -Force }
 Compress-Archive $app "$Out\CruxDesk.zip" -Force
+$hash = (Get-FileHash "$Out\CruxDesk.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+Set-Content "$Out\CruxDesk.zip.sha256" "$hash  CruxDesk.zip" -Encoding Ascii
 "Built $Out\CruxDesk.zip"

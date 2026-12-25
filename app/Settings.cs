@@ -285,8 +285,7 @@ public static class Settings {
       "Physical batch size (-ub)",
       Kind.Int,
       "1024",
-      "Tokens per GPU pass. 2048 prefills faster but runs out of memory at "
-        + "96K and is slow on the second long request with hot switch.",
+      "Tokens per GPU pass. 2048 prefills faster but runs out of memory at " + "96K.",
       _proven,
       "-ub"
     ),
@@ -462,9 +461,8 @@ public static class Settings {
       "Disable cache buffer lending",
       Kind.Bool,
       "false",
-      "Buffer lending (the first stage of hot switch) lends the compute "
-        + "buffer to the expert cache during decoding. It is on unless disabled "
-        + "here. Not the same as the Hot switch section, which uses two profiles.",
+      "Buffer lending lends the compute buffer to the expert cache during "
+        + "decoding. It is on unless disabled here.",
       Env: "CRUXVK_NO_BORROW"
     ),
     new(

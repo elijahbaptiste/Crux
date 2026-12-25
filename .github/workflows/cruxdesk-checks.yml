@@ -3,7 +3,7 @@ name: CruxDesk checks
 on:
   workflow_dispatch:
   push:
-    branches: [ cruxdesk-testing-main ]
+    branches: [ main, cruxdesk-testing-main ]
   pull_request:
     paths: [ 'app/**', '.github/workflows/cruxdesk-checks.yml' ]
   schedule:
@@ -150,6 +150,16 @@ jobs:
             $found
             if ($found -match 'has the following vulnerable packages') {
               throw "$project uses a vulnerable package."
+            }
+          }
+      - name: Print the screen pictures
+        if: success() || failure()
+        run: |
+          $names = 'chat', 'chat-light', 'settings', 'models', 'optimize', 'drawer-0', 'drawer-1'
+          foreach ($name in $names) {
+            $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("screenshots\$name.png"))
+            for ($i = 0; $i -lt $text.Length; $i += 8000) {
+              "PIC $name $($text.Substring($i, [Math]::Min(8000, $text.Length - $i)))"
             }
           }
       - name: Keep the results and screen pictures

@@ -34,11 +34,6 @@ public partial class MainWindow : Window {
   readonly Dictionary<string, Expander> _groups = new();
   readonly Dictionary<string, Expander> _advanced = new();
   readonly List<Action> _pickers = new();
-  readonly TextBlock _hotNote = new() {
-    TextWrapping = TextWrapping.Wrap,
-    FontWeight = FontWeights.SemiBold,
-    Margin = new Thickness(0, 4, 0, 6),
-  };
 
   static readonly (string Tab, string[] Groups)[] _tabMap = {
     ("Model", new[] { "Model and memory", "Context" }),
@@ -615,8 +610,8 @@ public partial class MainWindow : Window {
       if (name.StartsWith("drawer")) {
         root = await OpenDrawerGroup(NumberIn(name));
       }
-      _stats["ram"].Text = "8.0 / 16 GB";
-      _stats["vram"].Text = "unknown";
+      _stats["ram"].Text = "–";
+      _stats["vram"].Text = "–";
       root.UpdateLayout();
       SavePicture(root, path);
       Close();
@@ -2026,7 +2021,6 @@ public partial class MainWindow : Window {
     foreach (var s in Settings.All.OrderByDescending(s => Settings.Typical.Contains(s.Key))) {
       AddSettingRow(s);
     }
-    ((StackPanel)_groups["Hot switch"].Content).Children.Insert(0, _hotNote);
     SettingsTabs.SelectedIndex = 0;
     FillSettings();
   }
@@ -2218,19 +2212,6 @@ public partial class MainWindow : Window {
   }
 
   void ApplyEngine() {
-    var family = Engines.Of(_values);
-    bool crux = family == Family.Crux;
-    bool usable = crux && HotSwitch.Supported;
-    foreach (var r in _rows.Where(r => r.Setting.Group == "Hot switch")) {
-      r.Row.IsEnabled = usable;
-    }
-    _hotNote.Text =
-      !crux ? "Hot switch is only available on the CruxVK engine."
-      : usable ? ""
-      : Engines.Flags == null ? "Checking which options this engine has…"
-      : "This CruxVK build is too old for hot switch: its option list lacks "
-        + "the preload and decode options.";
-    _hotNote.Visibility = _hotNote.Text == "" ? Visibility.Collapsed : Visibility.Visible;
     Filter();
     ProbeEngine();
   }
@@ -2349,6 +2330,7 @@ public partial class MainWindow : Window {
       var s = r.Setting;
       bool match =
         Engines.Supports(s, Engines.Of(_values))
+        && (s.Group != "Hot switch" || HotSwitch.Supported && Engines.Of(_values) == Family.Crux)
         && (
           q == ""
           || new[] { s.Label, s.Help, s.Key, s.Group, s.Flag, s.Env, s.Status }.Any(x =>
@@ -2360,9 +2342,7 @@ public partial class MainWindow : Window {
     foreach (var g in _advanced.Values.Concat(_groups.Values)) {
       bool any = ((StackPanel)g.Content)
         .Children.Cast<FrameworkElement>()
-        .Any(c =>
-          c.Visibility == Visibility.Visible && (q == "" || !ReferenceEquals(c, _hotNote))
-        );
+        .Any(c => c.Visibility == Visibility.Visible);
       g.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
       if (q != "") {
         g.IsExpanded = any;

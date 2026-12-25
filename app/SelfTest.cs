@@ -704,8 +704,9 @@ static class SelfTest {
     Limits lim8
   ) {
     Check(
-      HotSwitch.Resolve(hot, n => profiles.GetValueOrDefault(n), false, lim8).Problems.Count == 1,
-      "an engine without the options refuses"
+      HotSwitch.Resolve(hot, n => profiles.GetValueOrDefault(n), false, lim8)
+        is { Active: false, Problems.Count: 0 },
+      "an engine without the options ignores a saved hot switch"
     );
     Check(
       HotSwitch
@@ -757,9 +758,9 @@ static class SelfTest {
     var onLlama = new Dictionary<string, string>(hot) { ["engineKind"] = "llamacpp" };
     Check(
       !HotSwitch.Resolve(onLlama, n => profiles.GetValueOrDefault(n), true, lim8).Active
-        && Settings.Validate(onLlama).Any(m => m.Contains("only available on the CruxVK"))
+        && Settings.Validate(onLlama).Count == 0
         && !string.Join(" ", Settings.Command(onLlama, "s").Args).Contains("--prefill"),
-      "other engines refuse hot switch and never get its options"
+      "other engines ignore hot switch and never get its options"
     );
     Check(
       !ProfileFile.Export("n", hot).Contains("hsPreload"),
