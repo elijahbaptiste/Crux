@@ -95,6 +95,12 @@ public static class Engines
         var stamp = exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks;
         if (stamp == probed) return;
         Flags = null; probed = stamp;
+        Flags = ReadFlags(exe);
+    }
+
+    // Runs `exe --help` and returns the options it lists, or null if that could not be read. Starts a program: only call it on an engine the user chose.
+    public static HashSet<string> ReadFlags(string exe)
+    {
         try
         {
             var info = new System.Diagnostics.ProcessStartInfo(exe, "--help") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(exe) };
@@ -103,13 +109,13 @@ public static class Engines
             p.OutputDataReceived += (_, e) => { lock (text) text.AppendLine(e.Data); };
             p.ErrorDataReceived += (_, e) => { lock (text) text.AppendLine(e.Data); };
             p.BeginOutputReadLine(); p.BeginErrorReadLine();
-            if (!p.WaitForExit(15000)) { try { p.Kill(true); } catch { } return; }
+            if (!p.WaitForExit(15000)) { try { p.Kill(true); } catch { } return null; }
             p.WaitForExit();
             string all; lock (text) all = text.ToString();
             var found = System.Text.RegularExpressions.Regex.Matches(all, @"(?<![\w-])(--?[A-Za-z][\w-]*)").Select(m => m.Groups[1].Value).ToHashSet();
-            if (found.Count >= 30) Flags = found; // a help text with fewer options is not one this can rely on
+            return found.Count >= 30 ? found : null; // a help text with fewer options is not one this can rely on
         }
-        catch { }
+        catch { return null; }
     }
 
     public static bool Accepts(string flag) => Flags == null || Flags.Contains(flag);

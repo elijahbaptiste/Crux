@@ -203,6 +203,16 @@ static class SelfTest
             Check(!ProfileFile.Export("n", hot).Contains("hsPreload"), "hot switch choices are not shared in exported profiles");
             Engines.Flags = null;
 
+            // Finding engines
+            Check(EngineFinder.NormalizeUrl("localhost:11434/") == "http://localhost:11434" && EngineFinder.NormalizeUrl("http://127.0.0.1:1234/v1") == "http://127.0.0.1:1234" && EngineFinder.NormalizeUrl("  ") == null && EngineFinder.NormalizeUrl("ftp://x") == null, "typed server addresses are tidied and bad ones refused");
+            Check(EngineFinder.LooksLikeCrux(new HashSet<string> { "--moe-cache-mib" }) && !EngineFinder.LooksLikeCrux(new HashSet<string> { "-c" }) && !EngineFinder.LooksLikeCrux(null), "CruxVK is told apart from stock llama.cpp by its option list");
+            var tree = Path.Combine(Path.GetTempPath(), "cruxdesk-find-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(tree, "a", "b", "build", "bin")); File.WriteAllText(Path.Combine(tree, "a", "b", "build", "bin", "llama-server.exe"), "");
+                Check(EngineFinder.FindLlamaServer(tree, 4) == Path.Combine(tree, "a", "b", "build", "bin") && EngineFinder.FindLlamaServer(tree, 2) == null && EngineFinder.FindLlamaServer(Path.Combine(tree, "missing"), 3) == null, "the folder search finds a build a few levels down and stops at its depth");
+            }
+            finally { try { Directory.Delete(tree, true); } catch { } }
             var outside = new Dictionary<string, string>(generic) { ["engineKind"] = "external", ["serverUrl"] = "" };
             Check(Settings.Command(outside, @"C:\slots").Args.Count == 0 && Settings.Validate(outside).Count == 1, "external mode starts nothing and needs a server address");
             outside["serverUrl"] = "http://127.0.0.1:11434/v1/"; Check(Settings.Validate(outside).Count == 0 && Engines.ServerUrl(outside) == "http://127.0.0.1:11434", "a /v1 server address is accepted and trimmed");

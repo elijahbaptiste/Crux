@@ -430,6 +430,22 @@ public partial class MainWindow : Window
         }
     }
 
+    // ---------- engines ----------
+    void OpenEngineFinder() => new EngineWindow(App.Root, UseEngine) { Owner = this }.ShowDialog();
+
+    // Sets the engine, its folder or its address, as if the user had changed those settings by hand.
+    void UseEngine(EngineChoice c)
+    {
+        if (engine.Status != Engine.State.Off) { Warn("Unload the model first, then choose another engine."); return; }
+        if (c.Kind is "cruxvk" or "llamacpp")
+        {
+            var bundled = string.Equals(Path.GetFullPath(c.Folder), Path.GetFullPath(Path.Combine(App.Root, "engine")), StringComparison.OrdinalIgnoreCase);
+            values["engineKind"] = c.Kind; values["engineDir"] = bundled ? "" : c.Folder;
+        }
+        else { values["engineKind"] = "external"; values["serverUrl"] = c.Url; values["remoteModel"] = ""; }
+        FillSettings(); SavePrefs(); UpdateStatus();
+    }
+
     // ---------- hot switch ----------
     Dictionary<string, string> ProfileValues(string name) =>
         saved.TryGetValue(name, out var mine) ? Merge(mine) : Settings.BuiltIn.Where(b => b.Name == name).Select(b => Merge(b.Values)).FirstOrDefault();
@@ -464,6 +480,9 @@ public partial class MainWindow : Window
                 MessageBox.Show(this, "Hot switch: these Preload profile settings are fixed when the engine starts, so they will not be used:\n\n" + string.Join("\n", plan.Ignored) + "\n\nLoad anyway?", "CruxDesk", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
                 return false;
             var problems = await engine.Start(EngineDir, plan.Active ? new(plan.Values) : new(values), SlotDir, loading.Token);
+            if (problems.Any(x => x.StartsWith("No llama-server.exe")) && !loading.IsCancellationRequested
+                && MessageBox.Show(this, "No engine was found in " + EngineDir + ".\n\nLook for engines on this PC?", "CruxDesk", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            { Dispatcher.BeginInvoke(OpenEngineFinder); return false; }
             bool loaded = problems.Count == 0;
             if (!loaded && plan.Active && !loading.IsCancellationRequested) problems.Add("Hot switch is on. If the Preload profile does not fit in graphics memory, lower its batch size or turn hot switch off.");
             if (!loaded && !loading.IsCancellationRequested) Warn(string.Join("\n", problems));
@@ -803,6 +822,12 @@ public partial class MainWindow : Window
                 }
             }
             if (s.Help != "") row.Children.Add(Text(s.Help, s.Status == "Leave off" ? "AccentText" : "T3", 12));
+            if (s.Key == "engineKind")
+            {
+                var find = new Button { Content = "Find engines…", Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 4, 10, 4), ToolTip = "Looks for CruxVK, llama.cpp, Ollama, LM Studio and KoboldCpp on this PC" };
+                find.Click += (_, _) => OpenEngineFinder();
+                row.Children.Add(find);
+            }
             var home = (StackPanel)group.Content;
             if (!Settings.Typical.Contains(s.Key))
             {
