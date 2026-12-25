@@ -25,6 +25,13 @@ public static class Settings
         new("engineKind", "Model and memory", "Engine", Kind.Choice, "cruxvk", "CruxVK is the build that comes with the app and offers every setting. A llama.cpp build you downloaded (CUDA, HIP, Vulkan, CPU, or a fork such as ik_llama.cpp) is started by the app too, with the options it understands. A server that is already running, such as Ollama or LM Studio, is only chatted with: the app cannot load models into it or watch its memory.", Choices: Engines.All.Select(e => e.Id).ToArray()),
         new("serverUrl", "Model and memory", "Server address", Kind.Text, "http://127.0.0.1:11434", "Where the running server listens. Ollama: http://127.0.0.1:11434. LM Studio: http://127.0.0.1:1234. KoboldCpp: http://127.0.0.1:5001."),
         new("remoteModel", "Model and memory", "Model name on the server", Kind.Text, "", "The name the server knows the model by, for example qwen3:8b in Ollama. Load it in the server first. Empty uses whatever the server has loaded."),
+        // ---- Hot switch: read the prompt with one profile, write the reply with another (CruxVK only)
+        new("hsOn", "Hot switch", "Use hot switch", Kind.Bool, "false", "Reads your prompt with the Preload profile, switches once, then writes the reply with the Decode profile. Off unless the engine build supports it. Only on the CruxVK engine."),
+        new("hsPreload", "Hot switch", "Preload profile", Kind.Text, "", "The saved profile used while the prompt is read. Only its batch size, CPU threads, cache lending and attention tile are used; anything else that differs is listed before loading and ignored."),
+        new("hsDecode", "Hot switch", "Decode profile", Kind.Text, "", "The saved profile used for everything fixed when the engine starts (model, context, KV cache type, layer placement) and for writing the reply. Empty uses the profile you are editing."),
+        new("hsMargin", "Hot switch", "Graphics memory kept free while lending (MiB)", Kind.Int, "512", "While the prompt is read, the expert cache's graphics memory is lent to the batch buffers. This much is always kept free. Not below 512."),
+        new("hsRefill", "Hot switch", "Fill the expert cache at the switch", Kind.Choice, "tail", "tail: at the switch, refill the expert cache with the experts the last prompt tokens used, so decoding starts warm (adds a pause estimated at 0.14 s). none: decoding starts with the cache as the prompt left it. profile: refill from the static expert profile. On by default; not measured on a real model yet, so test it and set none if it does not help.", Untested, Choices: new[] { "none", "tail", "profile" }),
+        new("hsRefillTail", "Hot switch", "Refill from the last N prompt tokens", Kind.Int, "32", "Used with tail. 16 to 64 is the range the design calls for.", Untested),
         new("remoteBatch", "Model and memory", "Batch size on the server", Kind.Int, "", "LM Studio: loads the model with this evaluation batch size. Ollama: used by the tuner's test requests only (num_batch); the app cannot make Ollama keep it for chats. Empty leaves it to the server.", Untested),
         new("remoteFlash", "Model and memory", "Flash attention on the server", Kind.Choice, "", "LM Studio only: loads the model with flash attention on or off. Ollama sets this when it starts (OLLAMA_FLASH_ATTENTION), not here.", Untested, Choices: new[] { "", "on", "off" }),
         new("remoteKvGpu", "Model and memory", "KV cache on the graphics card (server)", Kind.Choice, "", "LM Studio only: where the chat memory lives. Ollama sets its cache type when it starts (OLLAMA_KV_CACHE_TYPE), not here.", Untested, Choices: new[] { "", "on", "off" }),
@@ -252,8 +259,8 @@ public static class Settings
 
     // order of the drop-downs; settings not listed in Typical go under each one's Advanced
     public static readonly string[] Groups = { "Model and memory", "Context", "Processor and speed", "Sampling", "Replies and output", "Expert cache",
-        "Speculative decoding", "Prompts and snapshots", "Documents, images and tools", "Server and extras", "Safety", "Vulkan and kernels", "Workgroup overrides" };
-    public static readonly HashSet<string> Typical = new(("engineKind serverUrl remoteModel model engineDir ngl ncmoe ctk ctv ctx threads powerMode temperature topP topK minP repeatPenalty seed maxTokens thinking system stop " +
+        "Speculative decoding", "Hot switch", "Prompts and snapshots", "Documents, images and tools", "Server and extras", "Safety", "Vulkan and kernels", "Workgroup overrides" };
+    public static readonly HashSet<string> Typical = new(("hsOn hsPreload hsDecode engineKind serverUrl remoteModel model engineDir ngl ncmoe ctk ctv ctx threads powerMode temperature topP topK minP repeatPenalty seed maxTokens thinking system stop " +
         "moeCache cacheStats specType draftModel draftMax summarize compress chatSnapshot searchFolder mmproj tools toolsFolder port apiKey apiLan unloadMinutes " +
         "minFreeStart maxVram allowBigCtx").Split(' '));
 
@@ -331,6 +338,7 @@ public static class Settings
     {
         var bad = new List<string>();
         var family = Engines.Of(v);
+        bad.AddRange(HotSwitch.Validate(v));
         foreach (var key in family == Family.External ? new[] { "ctx", "serverUrl" } : new[] { "ctx", "batch", "ubatch", "port" })
             if (v.GetValueOrDefault(key, "").Trim() == "") bad.Add($"{All.First(s => s.Key == key).Label}: cannot be empty." + (key == "ctx" ? " The engine's own default would load the model's full native context." : ""));
         if (family == Family.External && v.GetValueOrDefault("serverUrl", "").Trim() != "" && !Uri.TryCreate(Engines.ServerUrl(v), UriKind.Absolute, out var url)) bad.Add("Server address: write it like http://127.0.0.1:11434.");
@@ -398,6 +406,11 @@ public static class Settings
             "--port", v.GetValueOrDefault("port", "8177"), "--jinja" });
         if (v.GetValueOrDefault("chatSnapshot") == "true" || (family == Family.Crux && v.GetValueOrDefault("chunk", "0") is not ("" or "0")))
             args.AddRange(new[] { "--slot-save-path", snapshotDir });
+        if (family == Family.Crux && v.GetValueOrDefault("hs.active") == "true")
+        {
+            env.Remove("CRUXVK_NO_BORROW"); env.Remove("GGML_VK_FA_TUNE"); // the phase options replace these two
+            args.AddRange(HotSwitch.Args(v));
+        }
         args.AddRange(Split(v.GetValueOrDefault("extraArgs", "")));
         foreach (var pair in v.GetValueOrDefault("extraEnv", "").Split(';', StringSplitOptions.RemoveEmptyEntries))
         {

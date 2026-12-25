@@ -212,7 +212,7 @@ public sealed class Tuner
     // Answers are only collected when there is no reference yet, or the setup beat `toBeat` seconds.
     async Task<(double Prompt, double Reply, List<Answer> Answers, string Why)> Measure(Dictionary<string, string> values, int runs, List<Answer> reference, double toBeat, CancellationToken cancel)
     {
-        var v = new Dictionary<string, string>(values) { ["chatSnapshot"] = "false", ["chunk"] = "0", ["parallel"] = "1" };
+        var v = new Dictionary<string, string>(values) { ["chatSnapshot"] = "false", ["chunk"] = "0", ["parallel"] = "1", ["hsOn"] = "false" }; // the tuner compares single-profile settings
         var remote = Engines.Of(v) == Family.External;
         JsonObject options = remote && engine.ServerKind == Server.Ollama ? OllamaOptions(v) : null;
         try

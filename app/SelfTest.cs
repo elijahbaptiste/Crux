@@ -173,6 +173,36 @@ static class SelfTest
             Check(!nLine.Contains(" -t ") && nLine.Contains(" -c 32768 ") && Engines.Skipped.Contains("-t"), "an option the build does not list is left off and reported");
             Engines.Flags = null; Engines.Skipped.Clear();
             Check(Engines.Describe(Family.External, Server.Ollama).Contains("unload") && Engines.Describe(Family.External, Server.Generic).Contains("cannot unload"), "each engine's protection is described");
+            // Hot switch: two saved profiles; the Decode profile fixes what the engine fixes at start.
+            Engines.Flags = new HashSet<string>(HotSwitch.RequiredFlags.Concat(Enumerable.Range(0, 40).Select(i => "--x" + i)));
+            var decodeP = Settings.Defaults(); decodeP["ctx"] = "32768"; decodeP["threads"] = "8";
+            var preloadP = Settings.Defaults(); preloadP["ctx"] = "65536"; preloadP["ubatch"] = "2048"; preloadP["threadsBatch"] = "12"; preloadP["ctk"] = "f16"; preloadP["temperature"] = "1.5";
+            var profiles = new Dictionary<string, Dictionary<string, string>> { ["fast read"] = preloadP, ["fast write"] = decodeP };
+            var hot = Settings.Defaults(); hot["hsOn"] = "true"; hot["hsPreload"] = "fast read"; hot["hsDecode"] = "fast write"; hot["ctx"] = "999"; hot["temperature"] = "0.3";
+            Limits lim8 = Limits.From(hot, 32, 8);
+            var plan = HotSwitch.Resolve(hot, n => profiles.GetValueOrDefault(n), true, lim8);
+            Check(plan.Active && plan.Problems.Count == 0 && plan.Values["ctx"] == "32768" && plan.Values["temperature"] == "0.3", "decode profile fixes load-time settings; reply settings stay as on screen");
+            Check(plan.Ignored.Any(i => i.StartsWith("Context size")) && plan.Ignored.Any(i => i.StartsWith("KV cache type (K)")) && !plan.Ignored.Any(i => i.Contains("Physical batch")), "disagreeing load-time settings are listed, per-phase ones are not");
+            var hLine = " " + string.Join(" ", Settings.Command(plan.Values, @"C:\slots").Args) + " ";
+            Check(hLine.Contains(" --prefill-ubatch 2048 ") && hLine.Contains(" --prefill-threads 12 ") && hLine.Contains(" --lend-margin-mib 512 ") && hLine.Contains(" --switch-refill tail ") && hLine.Contains(" --refill-tail 32 ") && hLine.Contains(" --gpu-budget-mib 7782 ") && hLine.Contains(" -c 32768 "), "hot switch passes only the phase differences and the app's own graphics limit");
+            Check(Settings.Command(hot, @"C:\slots").Args.All(x => !x.StartsWith("--prefill")), "with hot switch off no phase option is passed");
+            var off = new Dictionary<string, string>(hot) { ["hsOn"] = "false" };
+            Check(!HotSwitch.Resolve(off, n => profiles.GetValueOrDefault(n), true, lim8).Active, "hot switch is off by default");
+            Check(HotSwitch.Resolve(hot, n => profiles.GetValueOrDefault(n), false, lim8).Problems.Count == 1, "an engine without the options refuses");
+            Check(HotSwitch.Resolve(new(hot) { ["hsMargin"] = "256" }, n => profiles.GetValueOrDefault(n), true, lim8).Problems.Count == 1 && Settings.Validate(new(hot) { ["hsMargin"] = "256" }).Count == 1, "a lend margin below 512 MiB is refused");
+            Check(HotSwitch.Resolve(new(hot) { ["hsPreload"] = "" }, n => profiles.GetValueOrDefault(n), true, lim8).Problems.Count == 1 && HotSwitch.Resolve(new(hot) { ["hsPreload"] = "gone" }, n => profiles.GetValueOrDefault(n), true, lim8).Problems.Count == 1, "a missing Preload profile refuses");
+            var twoAtOnce = new Dictionary<string, Dictionary<string, string>>(profiles) { ["fast write"] = new(decodeP) { ["parallel"] = "2" } };
+            Check(HotSwitch.Resolve(hot, n => twoAtOnce.GetValueOrDefault(n), true, lim8).Problems.Count == 1, "hot switch needs one request at a time");
+            var wild = new Dictionary<string, Dictionary<string, string>>(profiles) { ["fast read"] = new(preloadP) { ["ubatch"] = "999999", ["faTune"] = "1,2" } };
+            Check(HotSwitch.Resolve(hot, n => wild.GetValueOrDefault(n), true, lim8).Problems.Count >= 2, "an unsound Preload batch size or tile is refused");
+            var hotQuiet = new Dictionary<string, string>(hot) { ["powerMode"] = "quiet" };
+            var qp = HotSwitch.Resolve(hotQuiet, n => profiles.GetValueOrDefault(n), true, lim8);
+            Check(" " + string.Join(" ", Settings.Command(qp.Values, @"C:\slots").Args) + " " is var q && q.Contains(" --prefill-threads 6 "), "quiet power mode halves the prefill threads too");
+            var onLlama = new Dictionary<string, string>(hot) { ["engineKind"] = "llamacpp" };
+            Check(!HotSwitch.Resolve(onLlama, n => profiles.GetValueOrDefault(n), true, lim8).Active && Settings.Validate(onLlama).Any(m => m.Contains("only available on the CruxVK")) && !string.Join(" ", Settings.Command(onLlama, "s").Args).Contains("--prefill"), "other engines refuse hot switch and never get its options");
+            Check(!ProfileFile.Export("n", hot).Contains("hsPreload"), "hot switch choices are not shared in exported profiles");
+            Engines.Flags = null;
+
             var outside = new Dictionary<string, string>(generic) { ["engineKind"] = "external", ["serverUrl"] = "" };
             Check(Settings.Command(outside, @"C:\slots").Args.Count == 0 && Settings.Validate(outside).Count == 1, "external mode starts nothing and needs a server address");
             outside["serverUrl"] = "http://127.0.0.1:11434/v1/"; Check(Settings.Validate(outside).Count == 0 && Engines.ServerUrl(outside) == "http://127.0.0.1:11434", "a /v1 server address is accepted and trimmed");

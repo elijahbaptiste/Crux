@@ -53,6 +53,8 @@ What is protected and tunable for each engine:
 
 The Ollama and LM Studio calls come from their documentation and have not been run against the real programs yet.
 
+**Hot switch (CruxVK only).** Under Settings > Hot switch, pick a Preload profile and a Decode profile. The engine reads your prompt with the Preload settings, switches once, and writes the reply with the Decode settings. Only batch size, CPU threads, cache lending and the attention tile can differ between the two; the model, context, KV cache type and layer placement always come from the Decode profile, and the app lists any Preload values it ignores before loading. At the switch the expert cache is refilled from the last prompt tokens (setting "Fill the expert cache at the switch", on by default, not yet measured). The section is greyed out on other engines and on CruxVK builds whose `--help` lacks the options. A memory-fit line for each phase needs an engine report that does not exist yet; until then the engine itself refuses a Preload profile that does not fit.
+
 Defaults are generic: threads, expert placement and the prompt cache are left to the engine, and the safety limits are worked out from your hardware. Under Profiles, "CruxVK: RX Vega 56 8 GB, original tuning" has the values the developer's own PC uses.
 Ollama and the other servers listen on their own ports, so the Server address setting replaces the app's port. Different llama.cpp releases drop and rename flags; if a build refuses to start, "Show command" under Settings shows what the app ran.
 

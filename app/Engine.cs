@@ -234,7 +234,7 @@ public sealed class Engine
         if (IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == port)) bad.Add($"Port {port} is already in use. Change it in Settings.");
         if (bad.Count > 0) return bad;
 
-        if (Family == Family.LlamaCpp) await Task.Run(() => Engines.Probe(exe));
+        if (Family != Family.External) await Task.Run(() => Engines.Probe(exe));
         var (args, env) = Settings.Command(v, snapshotDir);
         if (Engines.Skipped.Count > 0 && Family == Family.LlamaCpp) Log?.Invoke("CruxDesk left out options this build does not accept: " + string.Join(", ", Engines.Skipped));
         if (args.Contains("--slot-save-path")) Directory.CreateDirectory(snapshotDir);

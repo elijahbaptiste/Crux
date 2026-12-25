@@ -184,8 +184,10 @@ public partial class MainWindow : Window
         Search.TextChanged += (_, _) => Filter();
         ShowCommand.Click += (_, _) =>
         {
-            var (args, env) = Settings.Command(values, SlotDir);
-            var problems = Settings.Validate(values);
+            var plan = Plan();
+            var shown = plan.Active && plan.Problems.Count == 0 ? plan.Values : values;
+            var (args, env) = Settings.Command(shown, SlotDir);
+            var problems = Settings.Validate(shown).Concat(plan.Problems).Concat(plan.Ignored.Select(i => "Ignored: " + i)).ToList();
             if (Engines.Of(values) == Family.External) { ShowText("What Load model will do", "Nothing is started. The app connects to the server at " + Engines.ServerUrl(values) + " and chats with it through the OpenAI-compatible API.\n\n" + Engines.Describe(Family.External, engine.ServerKind) + "\n\n" + string.Join("\n", problems)); return; }
             if (Engines.Of(values) == Family.LlamaCpp && Engines.Skipped.Count > 0) problems = problems.Append("Left off, because this build does not list them: " + string.Join(", ", Engines.Skipped)).ToList();
             ShowText("What Load model will run", (problems.Count > 0 ? "Fix first:\n" + string.Join("\n", problems) + "\n\n" : "") +
@@ -428,6 +430,24 @@ public partial class MainWindow : Window
         }
     }
 
+    // ---------- hot switch ----------
+    Dictionary<string, string> ProfileValues(string name) =>
+        saved.TryGetValue(name, out var mine) ? Merge(mine) : Settings.BuiltIn.Where(b => b.Name == name).Select(b => Merge(b.Values)).FirstOrDefault();
+    HotPlan Plan() => HotSwitch.Resolve(values, ProfileValues, HotSwitch.Supported, Limits.From(values));
+    // What the engine actually runs with: the two profiles combined when hot switch is on and valid, otherwise the profile being edited.
+    Dictionary<string, string> Effective() => Plan() is { Active: true, Problems.Count: 0 } p ? new(p.Values) : new(values);
+
+    string probedEngine;
+    void ProbeEngine()
+    {
+        var exe = Path.Combine(EngineDir, "llama-server.exe");
+        if (Engines.Of(values) != Family.Crux || !File.Exists(exe)) return;
+        var stamp = exe + File.GetLastWriteTimeUtc(exe).Ticks;
+        if (stamp == probedEngine) return;
+        probedEngine = stamp;
+        _ = Task.Run(() => Engines.Probe(exe)).ContinueWith(_ => Dispatcher.BeginInvoke(ApplyEngine));
+    }
+
     // ---------- engine ----------
     async Task<bool> LoadModel()
     {
@@ -436,9 +456,18 @@ public partial class MainWindow : Window
         Warning.Visibility = Visibility.Collapsed; UpdateStatus();
         try
         {
-            var problems = await engine.Start(EngineDir, new(values), SlotDir, loading.Token);
-            if (problems.Count > 0 && !loading.IsCancellationRequested) Warn(string.Join("\n", problems));
-            return problems.Count == 0;
+            if (values.GetValueOrDefault("hsOn") == "true" && Engines.Of(values) == Family.Crux && File.Exists(Path.Combine(EngineDir, "llama-server.exe")))
+                await Task.Run(() => Engines.Probe(Path.Combine(EngineDir, "llama-server.exe")));
+            var plan = Plan();
+            if (plan.Problems.Count > 0) { Warn(string.Join("\n", plan.Problems)); return false; }
+            if (plan.Active && plan.Ignored.Count > 0 &&
+                MessageBox.Show(this, "Hot switch: these Preload profile settings are fixed when the engine starts, so they will not be used:\n\n" + string.Join("\n", plan.Ignored) + "\n\nLoad anyway?", "CruxDesk", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
+                return false;
+            var problems = await engine.Start(EngineDir, plan.Active ? new(plan.Values) : new(values), SlotDir, loading.Token);
+            bool loaded = problems.Count == 0;
+            if (!loaded && plan.Active && !loading.IsCancellationRequested) problems.Add("Hot switch is on. If the Preload profile does not fit in graphics memory, lower its batch size or turn hot switch off.");
+            if (!loaded && !loading.IsCancellationRequested) Warn(string.Join("\n", problems));
+            return loaded;
         }
         catch (Exception e) { engine.Stop(); Warn("Could not load the model: " + e.Message); return false; }
         finally { loading = null; UpdateStatus(); }
@@ -446,7 +475,7 @@ public partial class MainWindow : Window
 
     bool NeedsReload()
     {
-        return engine.Status == Engine.State.Ready && engine.Signature != Engine.SignatureFor(values, EngineDir, SlotDir);
+        return engine.Status == Engine.State.Ready && engine.Signature != Engine.SignatureFor(Effective(), EngineDir, SlotDir);
     }
 
     async Task Send(bool regenerate = false)
@@ -470,7 +499,7 @@ public partial class MainWindow : Window
         }
         var user = regenerate ? c.Messages[^1] : new Msg { Role = "user", Content = text, Files = pending.Count > 0 ? pending.Select(a => On("compress") && a.Image == null ? new Attachment { Name = a.Name, Text = Compressor.Compress(a.Text) } : a).ToList() : null };
         var reply = new Msg { Role = "assistant" };
-        var v = new Dictionary<string, string>(values);
+        var v = Effective();
         if (!regenerate) c.Messages.Add(user);
         if (c.Title == "New chat") c.Title = text.Length > 0 ? text[..Math.Min(40, text.Length)] : user.Files[0].Name;
         ListChats(); RenderChat();
@@ -697,6 +726,8 @@ public partial class MainWindow : Window
 
     readonly List<(Setting Setting, FrameworkElement Row, Action Fill)> rows = new();
     readonly Dictionary<string, Expander> groups = new(), advanced = new();
+    readonly List<Action> pickers = new(); // drop-downs that list the saved profiles
+    readonly TextBlock hotNote = new() { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 6) };
 
     void BuildSettings()
     {
@@ -728,6 +759,22 @@ public partial class MainWindow : Window
                     foreach (var c in s.Choices) box.Items.Add(new ComboBoxItem { Content = c == "" ? "(engine default)" : c, Tag = c });
                     box.SelectionChanged += (_, _) => { if (box.SelectedItem is ComboBoxItem i) Set(s.Key, (string)i.Tag); };
                     row.Children.Add(box); fill = () => box.SelectedItem = box.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == values[s.Key]);
+                }
+                else if (s.Key is "hsPreload" or "hsDecode")
+                {
+                    var box = new ComboBox { Margin = new Thickness(0, 4, 0, 0) };
+                    box.SelectionChanged += (_, _) => { if (box.SelectedItem is ComboBoxItem i) Set(s.Key, (string)i.Tag); };
+                    row.Children.Add(box);
+                    fill = () =>
+                    {
+                        box.Items.Clear();
+                        box.Items.Add(new ComboBoxItem { Content = s.Key == "hsDecode" ? "(the profile I am editing)" : "(none)", Tag = "" });
+                        foreach (var name in Settings.BuiltIn.Select(b => b.Name).Concat(saved.Keys.OrderBy(k => k))) box.Items.Add(new ComboBoxItem { Content = name, Tag = name });
+                        var now = values[s.Key];
+                        if (now != "" && !box.Items.Cast<ComboBoxItem>().Any(i => (string)i.Tag == now)) box.Items.Add(new ComboBoxItem { Content = "(missing) " + now, Tag = now });
+                        box.SelectedItem = box.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == now);
+                    };
+                    pickers.Add(fill);
                 }
                 else
                 {
@@ -765,6 +812,7 @@ public partial class MainWindow : Window
             home.Children.Add(row);
             rows.Add((s, row, fill));
         }
+        ((StackPanel)groups["Hot switch"].Content).Children.Insert(0, hotNote);
         FillSettings();
     }
 
@@ -788,6 +836,13 @@ public partial class MainWindow : Window
             group.Visibility = Any(true) || Any(false) ? Visibility.Visible : Visibility.Collapsed;
             if (advanced.TryGetValue(name, out var more)) more.Visibility = Any(false) ? Visibility.Visible : Visibility.Collapsed;
         }
+        // hot switch is shown for every engine but only usable on a CruxVK build that lists its options
+        bool crux = family == Family.Crux, usable = crux && HotSwitch.Supported;
+        foreach (var r in rows.Where(r => r.Setting.Group == "Hot switch")) r.Row.IsEnabled = usable;
+        hotNote.Text = !crux ? "Hot switch is only available on the CruxVK engine."
+            : usable ? "" : Engines.Flags == null ? "Checking which options this engine has…" : "This CruxVK build is too old for hot switch: its option list lacks the preload and decode options.";
+        hotNote.Visibility = hotNote.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        ProbeEngine();
     }
 
     void Set(string key, string value)
@@ -816,6 +871,7 @@ public partial class MainWindow : Window
             foreach (var name in Settings.BuiltIn.Select(b => b.Name).Concat(saved.Keys.OrderBy(k => k))) box.Items.Add(name);
             box.SelectedItem = prefs.Profile;
         }
+        foreach (var fill in pickers) fill();
         ProfileName.Text = saved.ContainsKey(prefs.Profile ?? "") ? prefs.Profile : "";
         filling = false;
     }

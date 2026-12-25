@@ -45,6 +45,7 @@ public static class Engines
     public static bool Supports(Setting s, Family f)
     {
         if (s.Key is "engineKind") return true;
+        if (s.Group == "Hot switch") return true; // shown for every engine, greyed out unless CruxVK has it
         if (s.Key is "serverUrl" or "remoteModel" or "remoteBatch" or "remoteFlash" or "remoteKvGpu" or "remoteGpuLayers") return f == Family.External;
         switch (f)
         {
@@ -83,7 +84,13 @@ public static class Engines
     public static List<string> Skipped { get; } = new();
     static string probed;
 
+    static readonly object ProbeLock = new();
     public static void Probe(string exe)
+    {
+        lock (ProbeLock) ProbeOnce(exe);
+    }
+
+    static void ProbeOnce(string exe)
     {
         var stamp = exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks;
         if (stamp == probed) return;
