@@ -597,6 +597,9 @@ public partial class MainWindow : Window {
 
   public void ScreenshotTo(string path) {
     ContentRendered += async (_, _) => {
+      _tick.Stop();
+      _stats["ram"].Text = "–";
+      _stats["vram"].Text = "–";
       string name = Path.GetFileName(path);
       bool models = name.StartsWith("models");
       if (name.Contains("light")) {
@@ -701,13 +704,13 @@ public partial class MainWindow : Window {
 
   async Task SaveSettledPicture(FrameworkElement root, string path) {
     byte[] before = Array.Empty<byte>();
+    int unchanged = 0;
     for (int attempt = 0; attempt < 20; attempt++) {
-      _stats["ram"].Text = "–";
-      _stats["vram"].Text = "–";
       root.UpdateLayout();
       SavePicture(root, path);
       byte[] now = File.ReadAllBytes(path);
-      if (now.SequenceEqual(before)) {
+      unchanged = now.SequenceEqual(before) ? unchanged + 1 : 0;
+      if (unchanged == 2) {
         return;
       }
       before = now;
