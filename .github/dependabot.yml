@@ -23,6 +23,9 @@ updates:
         patterns: [ '*' ]
 
   - package-ecosystem: dotnet-sdk
-    directory: /.github/dotnet
+    directory: /ci
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: '*'
+        update-types: [ version-update:semver-major ]

@@ -1,11 +1,11 @@
 name: Set up the pinned .NET SDK
-description: Installs the SDK named in .github/dotnet/global.json and makes every dotnet command use it.
+description: Installs the SDK named in ci/global.json and makes every dotnet command use it.
 
 runs:
   using: composite
   steps:
     - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
       with:
-        global-json-file: .github/dotnet/global.json
+        global-json-file: ci/global.json
     - shell: pwsh
-      run: Copy-Item "$env:GITHUB_WORKSPACE/.github/dotnet/global.json" "$env:GITHUB_WORKSPACE/global.json"
+      run: Copy-Item "$env:GITHUB_WORKSPACE/ci/global.json" "$env:GITHUB_WORKSPACE/global.json"
