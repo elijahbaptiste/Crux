@@ -2150,6 +2150,18 @@ public static class Settings {
     var bad = new List<string>();
     var family = Engines.Of(v);
     bad.AddRange(HotSwitch.Validate(v));
+    AddEmptyAndAddressProblems(v, bad, family);
+    AddExtraArgProblems(v, bad);
+    AddValueProblems(v, bad, family);
+    AddFeatureProblems(v, bad, family);
+    return bad;
+  }
+
+  static void AddEmptyAndAddressProblems(
+    Dictionary<string, string> v,
+    List<string> bad,
+    Family family
+  ) {
     foreach (
       string key in family == Family.External
         ? new[] { "ctx", "serverUrl" }
@@ -2178,6 +2190,9 @@ public static class Settings {
         "Context size must be at least 512 (0 would load the model's full " + "native context)."
       );
     }
+  }
+
+  static void AddExtraArgProblems(Dictionary<string, string> v, List<string> bad) {
     var reserved = Split(v.GetValueOrDefault("extraArgs", ""))
       .Select(a => a.Split('=')[0])
       .Intersect(
@@ -2203,6 +2218,9 @@ public static class Settings {
           + $": use the setting itself, so the safety checks can see it."
       );
     }
+  }
+
+  static void AddValueProblems(Dictionary<string, string> v, List<string> bad, Family family) {
     foreach (var s in All.Where(t => Engines.Supports(t, family))) {
       string x = v.GetValueOrDefault(s.Key, s.Default).Trim();
       if (x == "") {
@@ -2222,6 +2240,9 @@ public static class Settings {
         bad.Add($"{s.Label}: wrong format. {s.Help}");
       }
     }
+  }
+
+  static void AddFeatureProblems(Dictionary<string, string> v, List<string> bad, Family family) {
     if (Bias(v.GetValueOrDefault("logitBias", "")) == null) {
       bad.Add("Token bias: write it as number:strength pairs, for example 123:-5, " + "456:2.");
     }
@@ -2267,14 +2288,12 @@ public static class Settings {
     ) {
       bad.Add("Network access needs an API key of at least 8 characters.");
     }
-    return bad;
   }
 
   public static (List<string> Args, Dictionary<string, string> Env) Command(
     Dictionary<string, string> v,
     string snapshotDir
   ) {
-    string Get(Setting s) => v.GetValueOrDefault(s.Key, s.Default).Trim();
     var args = new List<string>();
     var env = new Dictionary<string, string>();
     var family = Engines.Of(v);
@@ -2284,8 +2303,20 @@ public static class Settings {
     if (family != Family.Crux) {
       Engines.Skipped.Clear();
     }
+    AddSettingOptions(v, args, env, family);
+    AddPowerOptions(v, args, family);
+    AddServerOptions(v, snapshotDir, args, env, family);
+    return (args, env);
+  }
+
+  static void AddSettingOptions(
+    Dictionary<string, string> v,
+    List<string> args,
+    Dictionary<string, string> env,
+    Family family
+  ) {
     foreach (var s in All.Where(t => Engines.Supports(t, family))) {
-      string x = Get(s);
+      string x = v.GetValueOrDefault(s.Key, s.Default).Trim();
       if (
         family == Family.LlamaCpp
         && s.Flag != null
@@ -2317,6 +2348,9 @@ public static class Settings {
         }
       }
     }
+  }
+
+  static void AddPowerOptions(Dictionary<string, string> v, List<string> args, Family family) {
     if (v.GetValueOrDefault("parallel", "1") is not ("" or "0" or "1")) {
       args.Add("--kv-unified");
     }
@@ -2335,6 +2369,15 @@ public static class Settings {
         new[] { "--reasoning", v.GetValueOrDefault("thinking") == "true" ? "on" : "off" }
       );
     }
+  }
+
+  static void AddServerOptions(
+    Dictionary<string, string> v,
+    string snapshotDir,
+    List<string> args,
+    Dictionary<string, string> env,
+    Family family
+  ) {
     args.AddRange(
       new[] {
         "--host",
@@ -2365,7 +2408,6 @@ public static class Settings {
         env[pair[..i].Trim()] = pair[(i + 1)..].Trim();
       }
     }
-    return (args, env);
   }
 
   public static IEnumerable<string> Split(string line) =>
