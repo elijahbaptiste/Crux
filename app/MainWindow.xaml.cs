@@ -775,7 +775,7 @@ public partial class MainWindow : Window
                 if (s.Kind == Kind.Choice)
                 {
                     var box = new ComboBox { Margin = new Thickness(0, 4, 0, 0) };
-                    foreach (var c in s.Choices) box.Items.Add(new ComboBoxItem { Content = c == "" ? "(engine default)" : c, Tag = c });
+                    foreach (var c in s.Choices) box.Items.Add(new ComboBoxItem { Content = c == "" ? "(engine default)" : s.Key == "engineKind" ? Engines.All.First(e => e.Id == c).Name : c, Tag = c });
                     box.SelectionChanged += (_, _) => { if (box.SelectedItem is ComboBoxItem i) Set(s.Key, (string)i.Tag); };
                     row.Children.Add(box); fill = () => box.SelectedItem = box.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == values[s.Key]);
                 }

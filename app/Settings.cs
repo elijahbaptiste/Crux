@@ -58,7 +58,7 @@ public static class Settings
 
         // ---- Expert cache
         new("moeCache", "Expert cache", "Expert cache size (MiB)", Kind.Int, "1536", "GPU memory for experts that live in RAM. 1536 for 16-64K, 512 for 96K. 0 disables. The eviction rule (half-life of 128 tokens) is fixed in the engine.", Proven, "--moe-cache-mib"),
-        new("noHotSwitch", "Expert cache", "Disable hot switch", Kind.Bool, "false", "Hot switch lends the compute buffer to the cache during decoding. It is on unless disabled here.", Env: "CRUXVK_NO_BORROW"),
+        new("noHotSwitch", "Expert cache", "Disable cache buffer lending", Kind.Bool, "false", "Buffer lending (the first stage of hot switch) lends the compute buffer to the expert cache during decoding. It is on unless disabled here. Not the same as the Hot switch section, which uses two profiles.", Env: "CRUXVK_NO_BORROW"),
         new("cpuShare", "Expert cache", "CPU share of cache misses (0-1)", Kind.Number, "", "Policy: the CPU computes this share of misses instead of uploading them.", Untested, "--moe-cache-cpu-share"),
         new("missCpuMax", "Expert cache", "CPU-computed misses per layer (cap)", Kind.Int, "", "Policy. Slower than 0 at every value tried.", Off, "--moe-miss-cpu-max"),
         new("directIo", "Expert cache", "Read experts with direct I/O", Kind.Choice, "", "Empty lets the engine decide from free RAM. 1 forces on, 0 off.", Env: "LLAMA_MOE_CACHE_DIRECT_IO", Choices: new[] { "", "0", "1" }),
