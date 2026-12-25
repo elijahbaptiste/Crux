@@ -4,6 +4,8 @@ name: CruxDesk checks
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ cruxdesk-release ]
   pull_request:
     paths: [ 'app/**', '.github/workflows/cruxdesk-checks.yml' ]
 
