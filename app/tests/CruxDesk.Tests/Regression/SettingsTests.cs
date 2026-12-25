@@ -232,12 +232,14 @@ public class SettingsTests {
     Assert.DoesNotContain("--slot-save-path", Make.Line(Settings.Defaults()));
     Assert.Contains("--slot-save-path", Make.Line(Make.Values(("chatSnapshot", "true"))));
     Assert.Contains("--slot-save-path", Make.Line(Make.Values(("chunk", "8192"))));
+    Assert.Contains("--slot-save-path", Make.Line(Make.Values(("resumeDocs", "true"))));
   }
 
   [Fact]
   public void Parallel_requests_share_the_context_and_exclude_snapshots() {
     Assert.Contains("--kv-unified", Make.Line(Make.Values(("parallel", "2"))));
     Assert.NotEmpty(Settings.Validate(Make.Values(("parallel", "2"), ("chatSnapshot", "true"))));
+    Assert.NotEmpty(Settings.Validate(Make.Values(("parallel", "2"), ("resumeDocs", "true"))));
     Assert.NotEmpty(Settings.Validate(Make.Values(("parallel", "9"))));
     Assert.NotEmpty(Settings.Validate(Make.Values(("parallel", "x"))));
   }

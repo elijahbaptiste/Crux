@@ -226,6 +226,56 @@ public class EngineLifecycleTests : IDisposable {
     );
   }
 
+  [Theory]
+  [InlineData(false, ResumeResult.Saved, ResumeResult.Restored)]
+  [InlineData(true, ResumeResult.Rejected, ResumeResult.NotUsed)]
+  public async Task A_document_state_is_checked_against_the_running_engine(
+    bool bad,
+    ResumeResult first,
+    ResumeResult second
+  ) {
+    _rig.V["resumeDocs"] = "true";
+    if (bad) {
+      _rig.Env("FAKE_BAD_RESTORE=1");
+    }
+    await _rig.Ready();
+    var resume = new Resume(_rig.Engine.Post);
+    var request = new ResumeRequest(
+      _rig.Slots,
+      Resume.Key(_rig.Engine.Signature),
+      Enumerable.Range(0, 6000).ToList(),
+      5000,
+      6,
+      "c1",
+      "A long report",
+      false,
+      true
+    );
+    Assert.Equal(first, (await resume.Open(request, _ => { }, CancellationToken.None)).Result);
+    Assert.Equal(second, (await resume.Open(request, _ => { }, CancellationToken.None)).Result);
+  }
+
+  [Theory]
+  [InlineData("save", "../escaped.bin")]
+  [InlineData("save", "..\\escaped.bin")]
+  [InlineData("restore", "../escaped.bin")]
+  public async Task The_stand_in_engine_keeps_saved_states_inside_their_folder(
+    string action,
+    string name
+  ) {
+    _rig.V["resumeDocs"] = "true";
+    await _rig.Ready();
+    var refused = await Assert.ThrowsAsync<Exception>(() =>
+      _rig.Engine.Post(
+        $"/slots/0?action={action}",
+        new JsonObject { ["filename"] = name },
+        CancellationToken.None
+      )
+    );
+    Assert.Equal("bad file name", refused.Message);
+    Assert.False(File.Exists(Path.Combine(_rig.Tmp.Path, "escaped.bin")));
+  }
+
   [Fact]
   public async Task Older_turns_are_summarized_by_the_model() {
     await _rig.Ready();

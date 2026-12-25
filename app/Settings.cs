@@ -1237,7 +1237,22 @@ public static class Settings {
       Kind.Bool,
       "false",
       "Saves the model state after each reply, so reopening a chat after a "
-        + "restart does not reprocess it."
+        + "restart can skip reprocessing it. Restores are not checked, and the "
+        + "saved state contains the chat's text.",
+      _untested
+    ),
+    new(
+      "resumeDocs",
+      "Prompts and snapshots",
+      "Resume long documents",
+      Kind.Bool,
+      "false",
+      "Saves the model state after it reads a long attached document, so "
+        + "reopening it later can skip the rereading. Not yet proven with a real "
+        + "model: each restore is checked, and the document is read again if the "
+        + "check fails. Saved states are large and contain the document's text. "
+        + "They use the snapshot folder and disk budget below.",
+      _untested
     ),
     new(
       "chunk",
@@ -2271,6 +2286,7 @@ public static class Settings {
       }
       if (
         v.GetValueOrDefault("chatSnapshot") == "true"
+        || v.GetValueOrDefault("resumeDocs") == "true"
         || v.GetValueOrDefault("chunk", "0") is not ("" or "0")
       ) {
         bad.Add("Snapshots need \"Requests at once\" set to 1.");
@@ -2387,6 +2403,7 @@ public static class Settings {
     );
     if (
       v.GetValueOrDefault("chatSnapshot") == "true"
+      || v.GetValueOrDefault("resumeDocs") == "true"
       || (family == Family.Crux && v.GetValueOrDefault("chunk", "0") is not ("" or "0"))
     ) {
       args.AddRange(new[] { "--slot-save-path", snapshotDir });
