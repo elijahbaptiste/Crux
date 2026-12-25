@@ -94,6 +94,69 @@ public partial class MainWindow : Window {
     }
     ApplyTheme();
 
+    BuildStats();
+
+    BuildSettings();
+    FillProfiles();
+
+    WireModelsButton();
+    WireToolButtons();
+    OpenApi.Click += (_, _) => {
+      ShowApiWindow();
+    };
+    WireUpdates();
+    WireToolbar();
+    WireInput();
+
+    WireProfiles();
+    ExportProfile.Click += (_, _) => {
+      ExportProfileFile();
+    };
+    ImportProfile.Click += (_, _) => {
+      ImportProfileFile();
+    };
+    Search.TextChanged += (_, _) => Filter();
+    ShowCommand.Click += (_, _) => {
+      ShowLoadCommand();
+    };
+
+    WireEngineAndClosing();
+
+    if (_chats.Count == 0) {
+      _chats.Add(new Chat());
+    }
+    _chat = _chats[0];
+    ListChats();
+    RenderChat();
+    UpdateMemory();
+    UpdateStatus();
+  }
+
+  void WireEngineAndClosing() {
+    _engine.Changed += () =>
+      Dispatcher.BeginInvoke(() => {
+        if (_engine.Status == Engine.State.Off) {
+          _slotOwner = null;
+          if (_engine.StopReason is { Length: > 0 } why) {
+            Warn(why);
+          }
+        }
+        UpdateStatus();
+      });
+    _tick.Tick += (_, _) => {
+      OnTick();
+    };
+    _tick.Start();
+    Closing += (_, _) => {
+      _loading?.Cancel();
+      _busy?.Cancel();
+      _engine.Stop();
+      SaveChats();
+      SavePrefs();
+    };
+  }
+
+  void BuildStats() {
     foreach (
       var (key, label) in new[] {
         ("tps", "Tokens per second"),
@@ -112,10 +175,9 @@ public partial class MainWindow : Window {
       _stats[key] = value;
       Stats.Children.Add(p);
     }
+  }
 
-    BuildSettings();
-    FillProfiles();
-
+  void WireModelsButton() {
     OpenModels.Click += (_, _) =>
       new ModelWindow(
         _values["model"],
@@ -148,6 +210,9 @@ public partial class MainWindow : Window {
       ) {
         Owner = this,
       }.Show();
+  }
+
+  void WireToolButtons() {
     OpenPerformance.Click += (_, _) => {
       if (_dashboard is { IsLoaded: true }) {
         _dashboard.Activate();
@@ -189,56 +254,59 @@ public partial class MainWindow : Window {
         Owner = this,
       }.ShowDialog();
     };
-    OpenApi.Click += (_, _) => {
-      if (_apiWindow is { IsLoaded: true }) {
-        _apiWindow.Close();
-      }
-      if (Engines.Of(_values) == Family.External) {
-        _apiWindow = new ApiWindow(
-          "You chose a server that is already running, so CruxDesk provides no "
-            + "API of its own. Other programs should talk to that server directly. "
-            + "To let them use a model through CruxDesk, change Engine under "
-            + "Settings > Model and memory to CruxVK or llama.cpp.",
-          ("Server address", Engines.ServerUrl(_values), true)
-        ) {
-          Owner = this,
-        };
-        _apiWindow.Show();
-        return;
-      }
-      string url = $"http://127.0.0.1:{_values["port"]}/v1";
-      string key = _values["apiKey"].Trim() == "" ? "" : " -H \"Authorization: Bearer YOUR_KEY\"";
+  }
+
+  void ShowApiWindow() {
+    if (_apiWindow is { IsLoaded: true }) {
+      _apiWindow.Close();
+    }
+    if (Engines.Of(_values) == Family.External) {
       _apiWindow = new ApiWindow(
-        "Point any program that speaks the OpenAI API at the base URL. The "
-          + "engine serves one request at a time, so a program and the chat here "
-          + "wait for each other. "
-          + (
-            On("apiLan")
-              ? "Other devices on your network can also reach it at this PC's address "
-                + "on the same port, using the API key."
-              : "Only programs on this PC can reach it. To allow other devices, turn "
-                + "on \"Allow other devices on your network\" in Settings."
-          ),
-        ("Base URL", url, true),
-        (
-          "API key",
-          key == ""
-            ? "None set. Add one under Settings > Server and extras."
-            : "The one set in Settings (the test command below shows YOUR_KEY in its "
-              + "place).",
-          false
-        ),
-        (
-          "Model running",
-          _engine.Status == Engine.State.Ready ? "Yes" : "No: press Load model first.",
-          false
-        ),
-        ("Test command (in PowerShell)", $"curl.exe {url}/models{key}", true)
+        "You chose a server that is already running, so CruxDesk provides no "
+          + "API of its own. Other programs should talk to that server directly. "
+          + "To let them use a model through CruxDesk, change Engine under "
+          + "Settings > Model and memory to CruxVK or llama.cpp.",
+        ("Server address", Engines.ServerUrl(_values), true)
       ) {
         Owner = this,
       };
       _apiWindow.Show();
+      return;
+    }
+    string url = $"http://127.0.0.1:{_values["port"]}/v1";
+    string key = _values["apiKey"].Trim() == "" ? "" : " -H \"Authorization: Bearer YOUR_KEY\"";
+    _apiWindow = new ApiWindow(
+      "Point any program that speaks the OpenAI API at the base URL. The "
+        + "engine serves one request at a time, so a program and the chat here "
+        + "wait for each other. "
+        + (
+          On("apiLan")
+            ? "Other devices on your network can also reach it at this PC's address "
+              + "on the same port, using the API key."
+            : "Only programs on this PC can reach it. To allow other devices, turn "
+              + "on \"Allow other devices on your network\" in Settings."
+        ),
+      ("Base URL", url, true),
+      (
+        "API key",
+        key == ""
+          ? "None set. Add one under Settings > Server and extras."
+          : "The one set in Settings (the test command below shows YOUR_KEY in its " + "place).",
+        false
+      ),
+      (
+        "Model running",
+        _engine.Status == Engine.State.Ready ? "Yes" : "No: press Load model first.",
+        false
+      ),
+      ("Test command (in PowerShell)", $"curl.exe {url}/models{key}", true)
+    ) {
+      Owner = this,
     };
+    _apiWindow.Show();
+  }
+
+  void WireUpdates() {
     UpdateAtStart.IsChecked = !_prefs.SkipUpdateCheck;
     UpdateAtStart.Click += (_, _) => {
       _prefs.SkipUpdateCheck = UpdateAtStart.IsChecked != true;
@@ -260,6 +328,9 @@ public partial class MainWindow : Window {
         await CheckForUpdate(quiet: true);
       }
     };
+  }
+
+  void WireToolbar() {
     NewChat.Click += (_, _) => StartChat();
     ChatList.SelectionChanged += (_, _) => {
       if (!_filling && ChatList.SelectedItem is ListBoxItem { Tag: Chat c }) {
@@ -297,6 +368,9 @@ public partial class MainWindow : Window {
     WarningClose.Click += (_, _) => Warning.Visibility = Visibility.Collapsed;
     SendButton.Click += async (_, _) => await Send();
     StopButton.Click += (_, _) => _busy?.Cancel();
+  }
+
+  void WireInput() {
     AttachButton.Click += (_, _) => {
       var d = new OpenFileDialog { Multiselect = true };
       if (d.ShowDialog() == true) {
@@ -340,7 +414,9 @@ public partial class MainWindow : Window {
         Attach(f);
       }
     };
+  }
 
+  void WireProfiles() {
     TopProfile.SelectionChanged += (_, _) => PickProfile(TopProfile);
     ProfileBox.SelectionChanged += (_, _) => PickProfile(ProfileBox);
     SaveProfile.Click += (_, _) => SaveAs();
@@ -359,143 +435,117 @@ public partial class MainWindow : Window {
       FillSettings();
       SavePrefs();
     };
-    ExportProfile.Click += (_, _) => {
-      var d = new SaveFileDialog {
-        FileName = _prefs.Profile + ".cruxprofile",
-        Filter = "CruxDesk profile|*.cruxprofile",
-      };
-      if (d.ShowDialog() != true) {
-        return;
-      }
-      try {
-        File.WriteAllText(d.FileName, ProfileFile.Export(_prefs.Profile, _values));
-      } catch (Exception e) {
-        Warn("Could not export: " + e.Message);
-      }
-    };
-    ImportProfile.Click += (_, _) => {
-      var d = new OpenFileDialog { Filter = "CruxDesk profile|*.cruxprofile" };
-      if (d.ShowDialog() != true) {
-        return;
-      }
-      try {
-        if (new FileInfo(d.FileName).Length > 100_000) {
-          throw new Exception("The file is too big to be a profile.");
-        }
-        var (name, got) = ProfileFile.Import(File.ReadAllText(d.FileName), _values);
-        for (
-          var (wanted, n) = (name, 2);
-          _saved.ContainsKey(name) || Settings.BuiltIn.Any(b => b.Name == name);
-          n++
-        ) {
-          name = $"{wanted} ({n})";
-        }
-        _saved[name] = got;
-        Store.Save(_profilesFile, _saved);
-        _prefs.Profile = name;
-        _values = WithModel(got);
-        FillProfiles();
-        FillSettings();
-        SavePrefs();
-        UpdateStatus();
-      } catch (Exception e) {
-        Warn("Could not import: " + e.Message);
-      }
-    };
-    Search.TextChanged += (_, _) => Filter();
-    ShowCommand.Click += (_, _) => {
-      var plan = Plan();
-      var shown = plan.Active && plan.Problems.Count == 0 ? plan.Values : _values;
-      var (args, env) = Settings.Command(shown, _slotDir);
-      var problems = Settings
-        .Validate(shown)
-        .Concat(plan.Problems)
-        .Concat(plan.Ignored.Select(i => "Ignored: " + i))
-        .ToList();
-      if (Engines.Of(_values) == Family.External) {
-        ShowText(
-          "What Load model will do",
-          "Nothing is started. The app connects to the server at "
-            + Engines.ServerUrl(_values)
-            + " and chats with it through the OpenAI-compatible API.\n\n"
-            + Engines.Describe(Family.External, _engine.ServerKind)
-            + "\n\n"
-            + string.Join("\n", problems)
-        );
-        return;
-      }
-      if (Engines.Of(_values) == Family.LlamaCpp && Engines.Skipped.Count > 0) {
-        problems = problems
-          .Append(
-            "Left off, because this build does not list them: "
-              + string.Join(", ", Engines.Skipped)
-          )
-          .ToList();
-      }
-      ShowText(
-        "What Load model will run",
-        (problems.Count > 0 ? "Fix first:\n" + string.Join("\n", problems) + "\n\n" : "")
-          + string.Join("\n", env.Select(p => $"$env:{p.Key} = '{p.Value}'"))
-          + $"\n\n& '{Path.Combine(_engineDir, "llama-server.exe")}' `\n  "
-          + string.Join(
-            " ",
-            args.Select(
-              (a, i) =>
-                i > 0 && args[i - 1] == "--api-key" ? "YOUR_KEY"
-                : a.Contains(' ') ? $"'{a}'"
-                : a
-            )
-          )
-      );
-    };
+  }
 
-    _engine.Changed += () =>
-      Dispatcher.BeginInvoke(() => {
-        if (_engine.Status == Engine.State.Off) {
-          _slotOwner = null;
-          if (_engine.StopReason is { Length: > 0 } why) {
-            Warn(why);
-          }
-        }
-        UpdateStatus();
-      });
-    _tick.Tick += (_, _) => {
-      UpdateMemory();
-      UpdateStatus();
-      var m = Memory.Read();
-      _meter.Add(new(m.FreeGiB, Math.Max(0, m.VramGiB), _meter.Now));
-      if (
-        _busy != null
-        || _loading != null
-        || _engine.Status != Engine.State.Ready
-        || OwnedWindows.OfType<OptimizeWindow>().Any()
-      ) {
-        _lastUsed = DateTime.UtcNow;
-      } else if (
-        int.TryParse(_values["unloadMinutes"], out int idle)
-        && idle > 0
-        && DateTime.UtcNow - _lastUsed > TimeSpan.FromMinutes(idle)
-      ) {
-        _engine.Stop();
-      }
+  void ExportProfileFile() {
+    var d = new SaveFileDialog {
+      FileName = _prefs.Profile + ".cruxprofile",
+      Filter = "CruxDesk profile|*.cruxprofile",
     };
-    _tick.Start();
-    Closing += (_, _) => {
-      _loading?.Cancel();
-      _busy?.Cancel();
-      _engine.Stop();
-      SaveChats();
-      SavePrefs();
-    };
-
-    if (_chats.Count == 0) {
-      _chats.Add(new Chat());
+    if (d.ShowDialog() != true) {
+      return;
     }
-    _chat = _chats[0];
-    ListChats();
-    RenderChat();
+    try {
+      File.WriteAllText(d.FileName, ProfileFile.Export(_prefs.Profile, _values));
+    } catch (Exception e) {
+      Warn("Could not export: " + e.Message);
+    }
+  }
+
+  void ImportProfileFile() {
+    var d = new OpenFileDialog { Filter = "CruxDesk profile|*.cruxprofile" };
+    if (d.ShowDialog() != true) {
+      return;
+    }
+    try {
+      if (new FileInfo(d.FileName).Length > 100_000) {
+        throw new Exception("The file is too big to be a profile.");
+      }
+      var (name, got) = ProfileFile.Import(File.ReadAllText(d.FileName), _values);
+      for (
+        var (wanted, n) = (name, 2);
+        _saved.ContainsKey(name) || Settings.BuiltIn.Any(b => b.Name == name);
+        n++
+      ) {
+        name = $"{wanted} ({n})";
+      }
+      _saved[name] = got;
+      Store.Save(_profilesFile, _saved);
+      _prefs.Profile = name;
+      _values = WithModel(got);
+      FillProfiles();
+      FillSettings();
+      SavePrefs();
+      UpdateStatus();
+    } catch (Exception e) {
+      Warn("Could not import: " + e.Message);
+    }
+  }
+
+  void ShowLoadCommand() {
+    var plan = Plan();
+    var shown = plan.Active && plan.Problems.Count == 0 ? plan.Values : _values;
+    var (args, env) = Settings.Command(shown, _slotDir);
+    var problems = Settings
+      .Validate(shown)
+      .Concat(plan.Problems)
+      .Concat(plan.Ignored.Select(i => "Ignored: " + i))
+      .ToList();
+    if (Engines.Of(_values) == Family.External) {
+      ShowText(
+        "What Load model will do",
+        "Nothing is started. The app connects to the server at "
+          + Engines.ServerUrl(_values)
+          + " and chats with it through the OpenAI-compatible API.\n\n"
+          + Engines.Describe(Family.External, _engine.ServerKind)
+          + "\n\n"
+          + string.Join("\n", problems)
+      );
+      return;
+    }
+    if (Engines.Of(_values) == Family.LlamaCpp && Engines.Skipped.Count > 0) {
+      problems = problems
+        .Append(
+          "Left off, because this build does not list them: " + string.Join(", ", Engines.Skipped)
+        )
+        .ToList();
+    }
+    ShowText(
+      "What Load model will run",
+      (problems.Count > 0 ? "Fix first:\n" + string.Join("\n", problems) + "\n\n" : "")
+        + string.Join("\n", env.Select(p => $"$env:{p.Key} = '{p.Value}'"))
+        + $"\n\n& '{Path.Combine(_engineDir, "llama-server.exe")}' `\n  "
+        + string.Join(
+          " ",
+          args.Select(
+            (a, i) =>
+              i > 0 && args[i - 1] == "--api-key" ? "YOUR_KEY"
+              : a.Contains(' ') ? $"'{a}'"
+              : a
+          )
+        )
+    );
+  }
+
+  void OnTick() {
     UpdateMemory();
     UpdateStatus();
+    var m = Memory.Read();
+    _meter.Add(new(m.FreeGiB, Math.Max(0, m.VramGiB), _meter.Now));
+    if (
+      _busy != null
+      || _loading != null
+      || _engine.Status != Engine.State.Ready
+      || OwnedWindows.OfType<OptimizeWindow>().Any()
+    ) {
+      _lastUsed = DateTime.UtcNow;
+    } else if (
+      int.TryParse(_values["unloadMinutes"], out int idle)
+      && idle > 0
+      && DateTime.UtcNow - _lastUsed > TimeSpan.FromMinutes(idle)
+    ) {
+      _engine.Stop();
+    }
   }
 
   public void UiTest(string dir, string report) {
@@ -552,121 +602,136 @@ public partial class MainWindow : Window {
 
   public void ScreenshotTo(string path) {
     ContentRendered += async (_, _) => {
-      bool models = Path.GetFileName(path).StartsWith("models");
-      if (Path.GetFileName(path).Contains("light")) {
+      string name = Path.GetFileName(path);
+      bool models = name.StartsWith("models");
+      if (name.Contains("light")) {
         _prefs.Light = true;
         ApplyTheme();
       }
-      if (models) {
-        OpenModels.RaiseEvent(
-          new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)
-        );
-      } else if (Path.GetFileName(path).StartsWith("optimize")) {
-        var _ = Dispatcher.BeginInvoke(() =>
-          OpenOptimize.RaiseEvent(
-            new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)
-          )
-        );
-      } else if (Path.GetFileName(path).StartsWith("performance")) {
-        for (int i = 0; i < 300; i++) {
-          _meter.Add(
-            new(
-              9 - i / 100.0,
-              6.8 + .3 * Math.Sin(i / 30.0),
-              i % 90 < 45 ? 11 + Math.Sin(i / 7.0) : 0
-            )
-          );
-        }
-        OpenPerformance.RaiseEvent(
-          new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)
-        );
-      } else if (Path.GetFileName(path).StartsWith("api")) {
-        OpenApi.RaiseEvent(
-          new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)
-        );
-      } else if (Path.GetFileName(path).StartsWith("log")) {
-        LogButton.RaiseEvent(
-          new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)
-        );
-      } else if (Path.GetFileName(path).StartsWith("command")) {
-        ShowDrawer(true);
-        ShowCommand.RaiseEvent(
-          new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)
-        );
-      } else if (!Path.GetFileName(path).StartsWith("chat")) {
-        ShowDrawer(true);
-      }
+      OpenScreen(name);
       await Task.Delay(models ? 4000 : 1500);
-      if (
-        OwnedWindows.Count > 0
-        && OwnedWindows[0] is OptimizeWindow o
-        && int.TryParse(
-          System
-            .Text.RegularExpressions.Regex.Match(Path.GetFileName(path), @"-(\d)")
-            .Groups[1]
-            .Value,
-          out int tab
-        )
-      ) {
-        o.Show(tab);
-        await Task.Delay(500);
-      }
-      string number = System
-        .Text.RegularExpressions.Regex.Match(Path.GetFileName(path), @"-(\d+)")
-        .Groups[1]
-        .Value;
-      if (
-        models
-        && number == "1"
-        && OwnedWindows.Count > 0
-        && OwnedWindows[0].Content is Panel panel
-      ) {
-        panel.Children.OfType<TabControl>().First().SelectedIndex = 1;
-        await Task.Delay(500);
-      }
+      await SelectPage(name);
       var root = (FrameworkElement)(OwnedWindows.Count > 0 ? OwnedWindows[0] : this).Content;
-      if (Path.GetFileName(path).StartsWith("drawer")) {
-        for (int i = 0; i < Settings.Groups.Length; i++) {
-          var g = _groups[Settings.Groups[i]];
-          g.Visibility = i == int.Parse(number) ? Visibility.Visible : Visibility.Collapsed;
-          g.IsExpanded = true;
-          if (_advanced.TryGetValue(Settings.Groups[i], out var more)) {
-            more.IsExpanded = true;
-          }
-        }
-        SettingsTabs.SelectedItem = _tabItems[TabOf(Settings.Groups[int.Parse(number)])];
-        await Task.Delay(800);
-        root = _tabPanels[TabOf(Settings.Groups[int.Parse(number)])];
+      if (name.StartsWith("drawer")) {
+        root = await OpenDrawerGroup(NumberIn(name));
       }
-      var size = new Rect(0, 0, root.ActualWidth, root.ActualHeight);
-      var picture = new DrawingVisual();
-      using (var draw = picture.RenderOpen()) {
-        draw.DrawRectangle((Brush)Application.Current.Resources["Bg"], null, size);
-        draw.DrawRectangle(
-          new VisualBrush(root) {
-            Stretch = Stretch.None,
-            ViewboxUnits = BrushMappingMode.Absolute,
-            Viewbox = size,
-          },
-          null,
-          size
-        );
-      }
-      var bmp = new RenderTargetBitmap(
-        (int)size.Width,
-        (int)size.Height,
-        96,
-        96,
-        PixelFormats.Pbgra32
-      );
-      bmp.Render(picture);
-      var png = new PngBitmapEncoder();
-      png.Frames.Add(BitmapFrame.Create(bmp));
-      using (var f = File.Create(path)) {
-        png.Save(f);
-      }
+      SavePicture(root, path);
       Close();
     };
+  }
+
+  void OpenScreen(string name) {
+    if (name.StartsWith("models")) {
+      OpenModels.RaiseEvent(
+        new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)
+      );
+    } else if (name.StartsWith("optimize")) {
+      var _ = Dispatcher.BeginInvoke(() =>
+        OpenOptimize.RaiseEvent(
+          new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)
+        )
+      );
+    } else if (name.StartsWith("performance")) {
+      for (int i = 0; i < 300; i++) {
+        _meter.Add(
+          new(
+            9 - i / 100.0,
+            6.8 + .3 * Math.Sin(i / 30.0),
+            i % 90 < 45 ? 11 + Math.Sin(i / 7.0) : 0
+          )
+        );
+      }
+      OpenPerformance.RaiseEvent(
+        new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)
+      );
+    } else if (name.StartsWith("api")) {
+      OpenApi.RaiseEvent(
+        new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)
+      );
+    } else if (name.StartsWith("log")) {
+      LogButton.RaiseEvent(
+        new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)
+      );
+    } else if (name.StartsWith("command")) {
+      ShowDrawer(true);
+      ShowCommand.RaiseEvent(
+        new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)
+      );
+    } else if (!name.StartsWith("chat")) {
+      ShowDrawer(true);
+    }
+  }
+
+  static string NumberIn(string name) {
+    return System.Text.RegularExpressions.Regex.Match(name, @"-(\d+)").Groups[1].Value;
+  }
+
+  async Task SelectPage(string name) {
+    if (
+      OwnedWindows.Count > 0
+      && OwnedWindows[0] is OptimizeWindow o
+      && int.TryParse(
+        System.Text.RegularExpressions.Regex.Match(name, @"-(\d)").Groups[1].Value,
+        out int tab
+      )
+    ) {
+      o.Show(tab);
+      await Task.Delay(500);
+    }
+    string number = NumberIn(name);
+    if (
+      name.StartsWith("models")
+      && number == "1"
+      && OwnedWindows.Count > 0
+      && OwnedWindows[0].Content is Panel panel
+    ) {
+      panel.Children.OfType<TabControl>().First().SelectedIndex = 1;
+      await Task.Delay(500);
+    }
+  }
+
+  async Task<FrameworkElement> OpenDrawerGroup(string number) {
+    for (int i = 0; i < Settings.Groups.Length; i++) {
+      var g = _groups[Settings.Groups[i]];
+      g.Visibility = i == int.Parse(number) ? Visibility.Visible : Visibility.Collapsed;
+      g.IsExpanded = true;
+      if (_advanced.TryGetValue(Settings.Groups[i], out var more)) {
+        more.IsExpanded = true;
+      }
+    }
+    SettingsTabs.SelectedItem = _tabItems[TabOf(Settings.Groups[int.Parse(number)])];
+    await Task.Delay(800);
+    return _tabPanels[TabOf(Settings.Groups[int.Parse(number)])];
+  }
+
+  static void SavePicture(FrameworkElement root, string path) {
+    var size = new Rect(0, 0, root.ActualWidth, root.ActualHeight);
+    var picture = new DrawingVisual();
+    using (var draw = picture.RenderOpen()) {
+      draw.DrawRectangle((Brush)Application.Current.Resources["Bg"], null, size);
+      draw.DrawRectangle(
+        new VisualBrush(root) {
+          Stretch = Stretch.None,
+          ViewboxUnits = BrushMappingMode.Absolute,
+          Viewbox = size,
+        },
+        null,
+        size
+      );
+    }
+    var bmp = new RenderTargetBitmap(
+      (int)size.Width,
+      (int)size.Height,
+      96,
+      96,
+      PixelFormats.Pbgra32
+    );
+    bmp.Render(picture);
+    var png = new PngBitmapEncoder();
+    png.Frames.Add(BitmapFrame.Create(bmp));
+    using (var f = File.Create(path)) {
+      png.Save(f);
+    }
   }
 
   bool On(string key) => _values.GetValueOrDefault(key) == "true";
@@ -825,62 +890,68 @@ public partial class MainWindow : Window {
     _filling = true;
     ChatList.Items.Clear();
     foreach (var c in _chats) {
-      var row = new DockPanel { Width = 200 };
-      var del = new Button {
-        Content = "\uE711",
-        FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-        FontSize = 10,
-        Padding = new Thickness(6, 0, 6, 0),
-        MinHeight = 0,
-        Background = Brushes.Transparent,
-        BorderThickness = new Thickness(0),
-        ToolTip = "Delete this chat",
-      };
-      del.Click += (_, _) => {
-        if (_launching) {
-          Notice("Press Stop first.");
-          return;
-        }
-        if (
-          c.Messages.Count > 0
-          && !Confirm($"Delete the chat \"{c.Title}\"? It is removed from this computer.")
-        ) {
-          return;
-        }
-        _chats.Remove(c);
-        try {
-          if (Directory.Exists(_slotDir)) {
-            foreach (string f in Directory.GetFiles(_slotDir, $"chat_{c.Id}_*.bin")) {
-              File.Delete(f);
-            }
-          }
-        } catch { }
-        if (_chats.Count == 0) {
-          _chats.Add(new Chat());
-        }
-        if (_chat == c) {
-          _chat = _chats[0];
-        }
-        SaveChats();
-        ListChats();
-        RenderChat();
-      };
-      DockPanel.SetDock(del, Dock.Right);
-      row.Children.Add(del);
-      row.Children.Add(
-        new TextBlock {
-          Text = c.Title,
-          TextTrimming = TextTrimming.CharacterEllipsis,
-          VerticalAlignment = VerticalAlignment.Center,
-        }
-      );
-      var item = new ListBoxItem { Content = row, Tag = c };
+      var item = new ListBoxItem { Content = ChatRowFor(c), Tag = c };
       ChatList.Items.Add(item);
       if (c == _chat) {
         ChatList.SelectedItem = item;
       }
     }
     _filling = false;
+  }
+
+  DockPanel ChatRowFor(Chat c) {
+    var row = new DockPanel { Width = 200 };
+    var del = new Button {
+      Content = "\uE711",
+      FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+      FontSize = 10,
+      Padding = new Thickness(6, 0, 6, 0),
+      MinHeight = 0,
+      Background = Brushes.Transparent,
+      BorderThickness = new Thickness(0),
+      ToolTip = "Delete this chat",
+    };
+    del.Click += (_, _) => DeleteChat(c);
+    DockPanel.SetDock(del, Dock.Right);
+    row.Children.Add(del);
+    row.Children.Add(
+      new TextBlock {
+        Text = c.Title,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        VerticalAlignment = VerticalAlignment.Center,
+      }
+    );
+    return row;
+  }
+
+  void DeleteChat(Chat c) {
+    if (_launching) {
+      Notice("Press Stop first.");
+      return;
+    }
+    if (
+      c.Messages.Count > 0
+      && !Confirm($"Delete the chat \"{c.Title}\"? It is removed from this computer.")
+    ) {
+      return;
+    }
+    _chats.Remove(c);
+    try {
+      if (Directory.Exists(_slotDir)) {
+        foreach (string f in Directory.GetFiles(_slotDir, $"chat_{c.Id}_*.bin")) {
+          File.Delete(f);
+        }
+      }
+    } catch { }
+    if (_chats.Count == 0) {
+      _chats.Add(new Chat());
+    }
+    if (_chat == c) {
+      _chat = _chats[0];
+    }
+    SaveChats();
+    ListChats();
+    RenderChat();
   }
 
   void RenderChat() {
@@ -1132,65 +1203,7 @@ public partial class MainWindow : Window {
     Warning.Visibility = Visibility.Collapsed;
     UpdateStatus();
     try {
-      if (
-        _values.GetValueOrDefault("hsOn") == "true"
-        && Engines.Of(_values) == Family.Crux
-        && File.Exists(Path.Combine(_engineDir, "llama-server.exe"))
-      ) {
-        await Task.Run(() => Engines.Probe(Path.Combine(_engineDir, "llama-server.exe")));
-      }
-      var plan = Plan();
-      if (plan.Problems.Count > 0) {
-        Warn(string.Join("\n", plan.Problems));
-        return false;
-      }
-      if (
-        plan.Active
-        && plan.Ignored.Count > 0
-        && MessageBox.Show(
-          this,
-          "Hot switch: these Preload profile settings are fixed when the engine "
-            + "starts, so they will not be used:\n\n"
-            + string.Join("\n", plan.Ignored)
-            + "\n\nLoad anyway?",
-          "CruxDesk",
-          MessageBoxButton.OKCancel,
-          MessageBoxImage.Information
-        ) != MessageBoxResult.OK
-      ) {
-        return false;
-      }
-      var problems = await _engine.Start(
-        _engineDir,
-        plan.Active ? new(plan.Values) : new(_values),
-        _slotDir,
-        _loading.Token
-      );
-      if (
-        problems.Any(x => x.StartsWith("No llama-server.exe"))
-        && !_loading.IsCancellationRequested
-        && MessageBox.Show(
-          this,
-          "No engine was found in " + _engineDir + ".\n\nLook for engines on this PC?",
-          "CruxDesk",
-          MessageBoxButton.YesNo,
-          MessageBoxImage.Question
-        ) == MessageBoxResult.Yes
-      ) {
-        _ = Dispatcher.BeginInvoke(OpenEngineFinder);
-        return false;
-      }
-      bool loaded = problems.Count == 0;
-      if (!loaded && plan.Active && !_loading.IsCancellationRequested) {
-        problems.Add(
-          "Hot switch is on. If the Preload profile does not fit in graphics "
-            + "memory, lower its batch size or turn hot switch off."
-        );
-      }
-      if (!loaded && !_loading.IsCancellationRequested) {
-        Warn(string.Join("\n", problems));
-      }
-      return loaded;
+      return await StartPlanned();
     } catch (Exception e) {
       _engine.Stop();
       Warn("Could not load the model: " + e.Message);
@@ -1201,6 +1214,69 @@ public partial class MainWindow : Window {
     }
   }
 
+  async Task<bool> StartPlanned() {
+    if (
+      _values.GetValueOrDefault("hsOn") == "true"
+      && Engines.Of(_values) == Family.Crux
+      && File.Exists(Path.Combine(_engineDir, "llama-server.exe"))
+    ) {
+      await Task.Run(() => Engines.Probe(Path.Combine(_engineDir, "llama-server.exe")));
+    }
+    var plan = Plan();
+    if (plan.Problems.Count > 0) {
+      Warn(string.Join("\n", plan.Problems));
+      return false;
+    }
+    if (plan.Active && plan.Ignored.Count > 0 && !AcceptIgnored(plan.Ignored)) {
+      return false;
+    }
+    var problems = await _engine.Start(
+      _engineDir,
+      plan.Active ? new(plan.Values) : new(_values),
+      _slotDir,
+      _loading.Token
+    );
+    bool noEngine = problems.Any(x => x.StartsWith("No llama-server.exe"));
+    if (noEngine && !_loading.IsCancellationRequested && OfferEngineSearch()) {
+      _ = Dispatcher.BeginInvoke(OpenEngineFinder);
+      return false;
+    }
+    bool loaded = problems.Count == 0;
+    if (!loaded && plan.Active && !_loading.IsCancellationRequested) {
+      problems.Add(
+        "Hot switch is on. If the Preload profile does not fit in graphics "
+          + "memory, lower its batch size or turn hot switch off."
+      );
+    }
+    if (!loaded && !_loading.IsCancellationRequested) {
+      Warn(string.Join("\n", problems));
+    }
+    return loaded;
+  }
+
+  bool AcceptIgnored(IEnumerable<string> ignored) {
+    return MessageBox.Show(
+        this,
+        "Hot switch: these Preload profile settings are fixed when the engine "
+          + "starts, so they will not be used:\n\n"
+          + string.Join("\n", ignored)
+          + "\n\nLoad anyway?",
+        "CruxDesk",
+        MessageBoxButton.OKCancel,
+        MessageBoxImage.Information
+      ) == MessageBoxResult.OK;
+  }
+
+  bool OfferEngineSearch() {
+    return MessageBox.Show(
+        this,
+        "No engine was found in " + _engineDir + ".\n\nLook for engines on this PC?",
+        "CruxDesk",
+        MessageBoxButton.YesNo,
+        MessageBoxImage.Question
+      ) == MessageBoxResult.Yes;
+  }
+
   bool NeedsReload() {
     return _engine.Status == Engine.State.Ready
       && _engine.Signature != Engine.SignatureFor(Effective(), _engineDir, _slotDir);
@@ -1208,53 +1284,7 @@ public partial class MainWindow : Window {
 
   async Task Send(bool regenerate = false, (Chat Chat, Msg User)? queued = null) {
     if (_launching && queued == null) {
-      if (regenerate) {
-        Notice("Press Stop first.");
-        return;
-      }
-      string text = Input.Text.Trim();
-      if (text == "" && _pending.Count == 0) {
-        return;
-      }
-      var c = _chat;
-      if (c == _runChat || _queue.Any(q => q.Chat == c)) {
-        Notice(
-          "This chat is still waiting for its reply. Start a new chat to ask "
-            + "something else meanwhile."
-        );
-        return;
-      }
-      var bad = Settings.Validate(_values);
-      if (bad.Count > 0) {
-        Warn(string.Join("\n", bad));
-        return;
-      }
-      var user = new Msg {
-        Role = "user",
-        Content = text,
-        Files =
-          _pending.Count > 0
-            ? _pending
-              .Select(a =>
-                On("compress") && a.Image == null
-                  ? new Attachment { Name = a.Name, Text = Compressor.Compress(a.Text) }
-                  : a
-              )
-              .ToList()
-            : null,
-      };
-      c.Messages.Add(user);
-      if (c.Title == "New chat") {
-        c.Title = text.Length > 0 ? text[..Math.Min(40, text.Length)] : user.Files[0].Name;
-      }
-      _waiting.Add(user);
-      _queue.Enqueue((c, user));
-      Input.Text = "";
-      _pending.Clear();
-      ShowAttachments();
-      SaveChats();
-      ListChats();
-      RenderChat();
+      QueueMessage(regenerate);
       return;
     }
     _launching = true;
@@ -1270,454 +1300,579 @@ public partial class MainWindow : Window {
     }
   }
 
+  void QueueMessage(bool regenerate) {
+    if (regenerate) {
+      Notice("Press Stop first.");
+      return;
+    }
+    string text = Input.Text.Trim();
+    if (text == "" && _pending.Count == 0) {
+      return;
+    }
+    var c = _chat;
+    if (c == _runChat || _queue.Any(q => q.Chat == c)) {
+      Notice(
+        "This chat is still waiting for its reply. Start a new chat to ask "
+          + "something else meanwhile."
+      );
+      return;
+    }
+    var bad = Settings.Validate(_values);
+    if (bad.Count > 0) {
+      Warn(string.Join("\n", bad));
+      return;
+    }
+    var user = NewUserMessage(text);
+    c.Messages.Add(user);
+    if (c.Title == "New chat") {
+      c.Title = text.Length > 0 ? text[..Math.Min(40, text.Length)] : user.Files[0].Name;
+    }
+    _waiting.Add(user);
+    _queue.Enqueue((c, user));
+    Input.Text = "";
+    _pending.Clear();
+    ShowAttachments();
+    SaveChats();
+    ListChats();
+    RenderChat();
+  }
+
   async Task SendCore(bool regenerate, (Chat Chat, Msg User)? queued) {
     string text = queued != null ? queued.Value.User.Content : Input.Text.Trim();
     if (queued == null && !regenerate && text == "" && _pending.Count == 0) {
       return;
     }
-    void Unsend(string why) {
-      if (queued == null) {
-        return;
-      }
-      var (qc, qm) = queued.Value;
-      qc.Messages.Remove(qm);
-      SaveChats();
-      ListChats();
-      if (_chat == qc) {
-        RenderChat();
-      }
-      Notice($"A queued message in \"{qc.Title}\" was not sent and was removed: {why}");
-    }
-    var problems = Settings.Validate(_values);
-    if (problems.Count > 0) {
-      Warn(string.Join("\n", problems));
-      Unsend(problems[0]);
+    if (!await ReadyToSend(queued)) {
       return;
     }
-    if (_engine.Status == Engine.State.Off || NeedsReload()) {
-      if (!On("autoLoad")) {
-        string why =
-          _engine.Status == Engine.State.Off
-            ? "The model is not loaded. Press Load model, then send your message " + "again."
-            : "Settings changed since the model was loaded. Press Unload model, then "
-              + "Load model, then send your message again.";
-        Warn(why);
-        Unsend(why);
-        return;
-      }
-      if (!await LoadModel()) {
-        Unsend("the model could not be loaded.");
-        return;
-      }
-    }
 
-    var c = queued?.Chat ?? _chat;
-    Msg old = null;
-    if (regenerate) {
-      if (c.Messages.Count < 2 || c.Messages[^1].Role != "assistant") {
-        return;
-      }
-      old = c.Messages[^1];
-      c.Messages.Remove(old);
-      _slotOwner = null;
+    var turn = new Turn {
+      Chat = queued?.Chat ?? _chat,
+      Regenerate = regenerate,
+      Queued = queued != null,
+    };
+    if (regenerate && !TakeBackLastAnswer(turn)) {
+      return;
     }
-    var user =
-      regenerate ? c.Messages[^1]
+    turn.User =
+      regenerate ? turn.Chat.Messages[^1]
       : queued != null ? queued.Value.User
-      : new Msg {
-        Role = "user",
-        Content = text,
-        Files =
-          _pending.Count > 0
-            ? _pending
-              .Select(a =>
-                On("compress") && a.Image == null
-                  ? new Attachment { Name = a.Name, Text = Compressor.Compress(a.Text) }
-                  : a
-              )
-              .ToList()
-            : null,
-      };
-    var reply = new Msg { Role = "assistant" };
-    var v = Effective();
-    if (!regenerate && queued == null) {
-      c.Messages.Add(user);
-    }
-    if (c.Title == "New chat") {
-      c.Title = text.Length > 0 ? text[..Math.Min(40, text.Length)] : user.Files[0].Name;
-    }
-    var live = Selectable("");
-    var status = Text("Working on it…", "T3", 12);
-    _runChat = c;
-    _runLive = live;
-    _runStatus = status;
-    ListChats();
-    if (_chat == c) {
-      RenderChat();
-    }
-    _busy = new CancellationTokenSource();
-    SetBusy(true);
-    var cancel = _busy.Token;
+      : NewUserMessage(text);
+    BeginTurn(turn, text);
     long hits = _engine.Hits;
     long misses = _engine.Misses;
-    _writeSpeed = 0;
-    _readSeconds = _writeSpeed;
-    _meter.Begin(_clock.Elapsed.TotalSeconds);
-    var content = new StringBuilder();
-    var thinking = new StringBuilder();
-    bool accepted = false;
     try {
-      var tools =
-        v["tools"] == "true"
-          ? new Tools(v["toolsFolder"], Path.Combine(App.Data, "tools-audit.log"), Approve)
-          : null;
-      if (!regenerate && v["searchFolder"] != "" && user.Content != "") {
-        status.Text = "Searching your folder";
-        var found = await Task.Run(
-          () =>
-            Docs.Search(
-              v["searchFolder"],
-              user.Content,
-              int.TryParse(v["searchTop"], out int top) ? Math.Clamp(top, 1, 20) : 5
-            ),
-          cancel
-        );
-        if (found.Count > 0) {
-          user.Files = (user.Files ?? new())
-            .Concat(
-              found.Select(h => new Attachment { Name = h.Name + " (found)", Text = h.Text })
-            )
-            .ToList();
-        }
-      }
-      var messages = new JsonArray();
-      int images = 0;
-      void Build() {
-        messages.Clear();
-        images = 0;
-        int skip = SmartContext.Skip(c, v["summarize"] == "true");
-        string system = string.Join(
-          "\n\n",
-          new[] {
-            v["system"].Trim(),
-            tools?.Note,
-            skip > 0 ? "Summary of the earlier conversation:\n" + c.Summary : null,
-          }.Where(x => !string.IsNullOrEmpty(x))
-        );
-        if (system != "") {
-          messages.Add(new JsonObject { ["role"] = "system", ["content"] = system });
-        }
-        foreach (
-          var m in c.Messages.Skip(skip).Where(m => m.Role == "user" || m.Content.Length > 0)
-        ) {
-          string words =
-            string.Concat(
-              (m.Files ?? new())
-                .Where(f => f.Image == null)
-                .Select(f => $"<document name=\"{f.Name}\">\n{f.Text}\n</document>\n\n")
-            ) + m.Content;
-          var pictures = (m.Files ?? new()).Where(f => f.Image != null).ToList();
-          images += pictures.Count;
-          JsonNode body_ =
-            pictures.Count == 0
-              ? words
-              : new JsonArray(
-                pictures
-                  .Select(f =>
-                    (JsonNode)
-                      new JsonObject {
-                        ["type"] = "image_url",
-                        ["image_url"] = new JsonObject { ["url"] = f.Image },
-                      }
-                  )
-                  .Append(new JsonObject { ["type"] = "text", ["text"] = words })
-                  .ToArray()
-              );
-          messages.Add(new JsonObject { ["role"] = m.Role, ["content"] = body_ });
-        }
-      }
-      Build();
-      if (images > 0 && v["mmproj"] == "" && Engines.Launches(_engine.Family)) {
-        throw new Exception("This chat has images, so it needs the image support file (mmproj).");
-      }
-      bool think = v["thinking"] == "true";
-      async Task<List<int>> Count() {
-        var countable = (JsonArray)messages.DeepClone();
-        foreach (var m in countable) {
-          if (m["content"] is JsonArray parts) {
-            m["content"] = (string)parts[^1]["text"];
-          }
-        }
-        return await _engine.Tokens(countable, think, cancel);
-      }
-      var tokens = await Count();
-      int ctx = int.TryParse(v["ctx"], out int x) && x > 0 ? x : int.MaxValue;
-      int cut = SmartContext.Cut(c.Messages);
-      if (
-        v["summarize"] == "true"
-        && tokens.Count + 1500 * images > ctx / 4 * 3
-        && cut > c.Summarized
-      ) {
-        status.Text = "Summarizing older messages";
-        c.Summary = await SmartContext.Summarize(
-          _engine,
-          c.Messages.Take(cut).Skip(c.Summarized),
-          c.Summary,
-          ctx,
-          cancel
-        );
-        c.Summarized = cut;
-        _slotOwner = null;
-        Build();
-        tokens = await Count();
-        reply.Note += "Older messages were summarized to fit. ";
-      }
-      int used = tokens.Count + 1500 * images;
-      if (used + 256 > ctx) {
-        throw new Exception(
-          $"This is too long: {used:N0} tokens, and the context holds {ctx:N0}"
-            + $". Start a new chat, attach less, or raise the context size."
-        );
-      }
-      accepted = true;
-      if (!regenerate && queued == null) {
-        Input.Text = "";
-        _pending.Clear();
-        ShowAttachments();
-      }
-
-      int room = ctx == int.MaxValue ? -1 : ctx - used;
-      if (int.TryParse(v["maxTokens"], out int max) && max > 0) {
-        room = room < 0 ? max : Math.Min(room, max);
-      }
-      string identity = Snapshots.Identity(v);
-      string chatFile = Snapshots.ChatFile(identity, c.Id);
-      try {
-        if (
-          Engines.HasSlots(_engine.Family)
-          && int.TryParse(v["chunk"], out int chunk)
-          && chunk > 0
-          && user.Files != null
-          && images == 0
-        ) {
-          await Snapshots.Prefill(
-            _engine,
-            _slotDir,
-            identity,
-            tokens,
-            chunk,
-            s => status.Text = s,
-            cancel
-          );
-        } else if (
-          Engines.HasSlots(_engine.Family)
-          && v["chatSnapshot"] == "true"
-          && _slotOwner != c.Id
-          && File.Exists(Path.Combine(_slotDir, chatFile))
-        ) {
-          status.Text = "Restoring this chat";
-          await Snapshots.Slot(_engine, "restore", chatFile, cancel);
-        }
-      } catch (Exception e) when (e is not OperationCanceledException) {
-        reply.Note = "Snapshot skipped: " + e.Message + ". ";
-      }
-
-      var body = new JsonObject {
-        ["messages"] = messages,
-        ["stream"] = true,
-        ["cache_prompt"] = true,
-        ["timings_per_token"] = true,
-        ["return_progress"] = true,
-        ["max_tokens"] = room,
-        ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = think },
-      };
-      if (v["jsonSchema"].Trim() != "") {
-        body["response_format"] = new JsonObject {
-          ["type"] = "json_schema",
-          ["json_schema"] = new JsonObject {
-            ["name"] = "reply",
-            ["schema"] = JsonNode.Parse(v["jsonSchema"]),
-          },
-        };
-      }
-      if (v["grammar"].Trim() != "") {
-        body["grammar"] = v["grammar"];
-      }
-      Settings.Request(v, body);
-
-      status.Text = "Reading your message…";
-      var drawn = DateTime.MinValue;
-      bool denied = false;
-      for (int step = 0; step < 8; step++) {
-        var calls = new SortedDictionary<int, (string Id, string Name, StringBuilder Args)>();
-        int before = content.Length;
-        body["messages"] = messages.DeepClone();
-        if (tools != null && !denied) {
-          body["tools"] = Tools.Definitions();
-        } else {
-          body.Remove("tools");
-        }
-        await _engine.Stream(
-          body,
-          j => {
-            if (j["prompt_progress"] is { } pp) {
-              status.Text =
-                $"Reading: {(long)pp["processed"]:N0} of {(long)pp["total"]:N0} tokens";
-            }
-            var d = j["choices"]?.AsArray().FirstOrDefault()?["delta"];
-            string piece = (string)d?["content"];
-            string thought = (string)d?["reasoning_content"];
-            if (piece != null) {
-              content.Append(piece);
-            }
-            if (thought != null) {
-              thinking.Append(thought);
-            }
-            if (j["timings"] is { } t) {
-              Timings(t);
-            }
-            if (piece != null || thought != null) {
-              _meter.Piece(_clock.Elapsed.TotalSeconds);
-            }
-            foreach (var tc in d?["tool_calls"]?.AsArray() ?? new JsonArray()) {
-              int index = (int?)tc["index"] ?? 0;
-              if (!calls.TryGetValue(index, out var call)) {
-                call = ($"call_{step}_{index}", "", new StringBuilder());
-              }
-              if ((string)tc["id"] is { Length: > 0 } id) {
-                call.Id = id;
-              }
-              if ((string)tc["function"]?["name"] is { Length: > 0 } fn) {
-                call.Name = fn;
-              }
-              call.Args.Append((string)tc["function"]?["arguments"]);
-              calls[index] = call;
-            }
-            if (
-              (piece != null || thought != null)
-              && (DateTime.UtcNow - drawn).TotalMilliseconds > 100
-            ) {
-              drawn = DateTime.UtcNow;
-              bool stick = Scroll.ScrollableHeight - Scroll.VerticalOffset < 140;
-              live.Text = content.Length > 0 ? content.ToString() : thinking.ToString();
-              status.Text = content.Length > 0 ? "Answering" : "Thinking";
-              if (stick) {
-                Scroll.ScrollToEnd();
-              }
-            }
-          },
-          cancel
-        );
-        if (calls.Count == 0 || tools == null || denied) {
-          break;
-        }
-        messages.Add(
-          new JsonObject {
-            ["role"] = "assistant",
-            ["content"] = content.ToString(before, content.Length - before),
-            ["tool_calls"] = new JsonArray(
-              calls
-                .Values.Select(k =>
-                  (JsonNode)
-                    new JsonObject {
-                      ["id"] = k.Id,
-                      ["type"] = "function",
-                      ["function"] = new JsonObject {
-                        ["name"] = k.Name,
-                        ["arguments"] = k.Args.ToString(),
-                      },
-                    }
-                )
-                .ToArray()
-            ),
-          }
-        );
-        foreach (var call in calls.Values) {
-          status.Text = "Using " + call.Name;
-          var (result, label, no) = denied
-            ? ("Not run: the user denied an earlier action.", call.Name, true)
-            : await tools.Run(call.Name, call.Args.ToString(), cancel);
-          denied |= no;
-          content.Append($"\n\n`[{(no ? "denied" : "tool")}] {label.Replace('`', '\'')}`\n\n");
-          messages.Add(
-            new JsonObject {
-              ["role"] = "tool",
-              ["tool_call_id"] = call.Id,
-              ["content"] = result,
-            }
-          );
-        }
-        if (step == 7) {
-          reply.Note += "Stopped: too many tool steps in one answer. ";
-        } else if (
-          int.TryParse(v["ctx"], out int limit)
-          && (await _engine.Tokens(messages, think, cancel)).Count + 256 > limit
-        ) {
-          throw new Exception(
-            "The tool results filled the context. Start a new chat or raise the "
-              + "context size."
-          );
-        }
-      }
-
-      if (Engines.HasSlots(_engine.Family) && v["chatSnapshot"] == "true") {
-        try {
-          status.Text = "Saving a snapshot";
-          await Snapshots.Slot(
-            _engine,
-            "save",
-            Snapshots.ChatFile(Snapshots.Identity(v), c.Id),
-            cancel
-          );
-          Snapshots.Prune(
-            _slotDir,
-            double.TryParse(
-              v["snapshotGiB"],
-              System.Globalization.CultureInfo.InvariantCulture,
-              out double g
-            )
-              ? g
-              : 6
-          );
-        } catch (Exception e) when (e is not OperationCanceledException) {
-          reply.Note = "Snapshot not saved: " + e.Message + ". ";
-        }
-      }
-      _slotOwner = c.Id;
+      await Answer(turn);
     } catch (OperationCanceledException) {
-      reply.Note += "Stopped.";
+      turn.Reply.Note += "Stopped.";
       _slotOwner = null;
     } catch (Exception e) {
-      reply.Note +=
+      turn.Reply.Note +=
         _engine.Status == Engine.State.Off && _engine.StopReason is { Length: > 0 } why
           ? why
           : e.Message;
       _slotOwner = null;
     }
-    reply.Content = content.ToString();
-    reply.Thinking = thinking.Length > 0 ? thinking.ToString() : null;
+    KeepReply(turn);
+    ShowExpertHits(_engine.Hits - hits, _engine.Misses - misses);
+    EndTurn(turn);
+  }
+
+  async Task<bool> ReadyToSend((Chat Chat, Msg User)? queued) {
+    var problems = Settings.Validate(_values);
+    if (problems.Count > 0) {
+      Warn(string.Join("\n", problems));
+      Unsend(queued, problems[0]);
+      return false;
+    }
+    if (_engine.Status != Engine.State.Off && !NeedsReload()) {
+      return true;
+    }
+    if (!On("autoLoad")) {
+      string why =
+        _engine.Status == Engine.State.Off
+          ? "The model is not loaded. Press Load model, then send your message " + "again."
+          : "Settings changed since the model was loaded. Press Unload model, then "
+            + "Load model, then send your message again.";
+      Warn(why);
+      Unsend(queued, why);
+      return false;
+    }
+    if (!await LoadModel()) {
+      Unsend(queued, "the model could not be loaded.");
+      return false;
+    }
+    return true;
+  }
+
+  void Unsend((Chat Chat, Msg User)? queued, string why) {
+    if (queued == null) {
+      return;
+    }
+    var (chat, message) = queued.Value;
+    chat.Messages.Remove(message);
+    SaveChats();
+    ListChats();
+    if (_chat == chat) {
+      RenderChat();
+    }
+    Notice($"A queued message in \"{chat.Title}\" was not sent and was removed: " + $"{why}");
+  }
+
+  bool TakeBackLastAnswer(Turn turn) {
+    var messages = turn.Chat.Messages;
+    if (messages.Count < 2 || messages[^1].Role != "assistant") {
+      return false;
+    }
+    turn.Old = messages[^1];
+    messages.Remove(turn.Old);
+    _slotOwner = null;
+    return true;
+  }
+
+  Msg NewUserMessage(string text) {
+    return new Msg {
+      Role = "user",
+      Content = text,
+      Files =
+        _pending.Count > 0
+          ? _pending
+            .Select(a =>
+              On("compress") && a.Image == null
+                ? new Attachment { Name = a.Name, Text = Compressor.Compress(a.Text) }
+                : a
+            )
+            .ToList()
+          : null,
+    };
+  }
+
+  void BeginTurn(Turn turn, string text) {
+    var chat = turn.Chat;
+    turn.Values = Effective();
+    if (!turn.Regenerate && !turn.Queued) {
+      chat.Messages.Add(turn.User);
+    }
+    if (chat.Title == "New chat") {
+      chat.Title = text.Length > 0 ? text[..Math.Min(40, text.Length)] : turn.User.Files[0].Name;
+    }
+    turn.Live = Selectable("");
+    turn.Status = Text("Working on it…", "T3", 12);
+    _runChat = chat;
+    _runLive = turn.Live;
+    _runStatus = turn.Status;
+    ListChats();
+    if (_chat == chat) {
+      RenderChat();
+    }
+    _busy = new CancellationTokenSource();
+    SetBusy(true);
+    turn.Cancel = _busy.Token;
+    _writeSpeed = 0;
+    _readSeconds = _writeSpeed;
+    _meter.Begin(_clock.Elapsed.TotalSeconds);
+  }
+
+  async Task Answer(Turn turn) {
+    var v = turn.Values;
+    turn.Tools =
+      v["tools"] == "true"
+        ? new Tools(v["toolsFolder"], Path.Combine(App.Data, "tools-audit.log"), Approve)
+        : null;
+    await SearchFolder(turn);
+    BuildMessages(turn);
+    if (turn.Images > 0 && v["mmproj"] == "" && Engines.Launches(_engine.Family)) {
+      throw new Exception("This chat has images, so it needs the image support file (mmproj).");
+    }
+    turn.Think = v["thinking"] == "true";
+    int ctx = int.TryParse(v["ctx"], out int x) && x > 0 ? x : int.MaxValue;
+    var tokens = await FitToContext(turn, ctx);
+    int used = tokens.Count + 1500 * turn.Images;
+    if (used + 256 > ctx) {
+      throw new Exception(
+        $"This is too long: {used:N0} tokens, and the context holds {ctx:N0}"
+          + $". Start a new chat, attach less, or raise the context size."
+      );
+    }
+    Accept(turn);
+
+    await RestoreSnapshot(turn, tokens);
+    await StreamSteps(turn, RequestBody(turn, ctx, used));
+    await SaveSnapshot(turn);
+    _slotOwner = turn.Chat.Id;
+  }
+
+  async Task SearchFolder(Turn turn) {
+    var v = turn.Values;
+    var user = turn.User;
+    if (turn.Regenerate || v["searchFolder"] == "" || user.Content == "") {
+      return;
+    }
+    turn.Status.Text = "Searching your folder";
+    var found = await Task.Run(
+      () =>
+        Docs.Search(
+          v["searchFolder"],
+          user.Content,
+          int.TryParse(v["searchTop"], out int top) ? Math.Clamp(top, 1, 20) : 5
+        ),
+      turn.Cancel
+    );
+    if (found.Count > 0) {
+      user.Files = (user.Files ?? new())
+        .Concat(found.Select(h => new Attachment { Name = h.Name + " (found)", Text = h.Text }))
+        .ToList();
+    }
+  }
+
+  void BuildMessages(Turn turn) {
+    var c = turn.Chat;
+    bool summarize = turn.Values["summarize"] == "true";
+    turn.Messages.Clear();
+    turn.Images = 0;
+    int skip = SmartContext.Skip(c, summarize);
+    string system = string.Join(
+      "\n\n",
+      new[] {
+        turn.Values["system"].Trim(),
+        turn.Tools?.Note,
+        skip > 0 ? "Summary of the earlier conversation:\n" + c.Summary : null,
+      }.Where(x => !string.IsNullOrEmpty(x))
+    );
+    if (system != "") {
+      turn.Messages.Add(new JsonObject { ["role"] = "system", ["content"] = system });
+    }
+    foreach (var m in c.Messages.Skip(skip).Where(m => m.Role == "user" || m.Content.Length > 0)) {
+      turn.Messages.Add(ChatMessage(turn, m));
+    }
+  }
+
+  static JsonObject ChatMessage(Turn turn, Msg m) {
+    string words =
+      string.Concat(
+        (m.Files ?? new())
+          .Where(f => f.Image == null)
+          .Select(f => $"<document name=\"{f.Name}\">\n{f.Text}\n</document>\n\n")
+      ) + m.Content;
+    var pictures = (m.Files ?? new()).Where(f => f.Image != null).ToList();
+    turn.Images += pictures.Count;
+    JsonNode content =
+      pictures.Count == 0
+        ? words
+        : new JsonArray(
+          pictures
+            .Select(f =>
+              (JsonNode)
+                new JsonObject {
+                  ["type"] = "image_url",
+                  ["image_url"] = new JsonObject { ["url"] = f.Image },
+                }
+            )
+            .Append(new JsonObject { ["type"] = "text", ["text"] = words })
+            .ToArray()
+        );
+    return new JsonObject { ["role"] = m.Role, ["content"] = content };
+  }
+
+  async Task<List<int>> CountTokens(Turn turn) {
+    var countable = (JsonArray)turn.Messages.DeepClone();
+    foreach (var m in countable) {
+      if (m["content"] is JsonArray parts) {
+        m["content"] = (string)parts[^1]["text"];
+      }
+    }
+    return await _engine.Tokens(countable, turn.Think, turn.Cancel);
+  }
+
+  async Task<List<int>> FitToContext(Turn turn, int ctx) {
+    var c = turn.Chat;
+    var tokens = await CountTokens(turn);
+    int cut = SmartContext.Cut(c.Messages);
+    bool nearlyFull = tokens.Count + 1500 * turn.Images > ctx / 4 * 3;
+    if (turn.Values["summarize"] != "true" || !nearlyFull || cut <= c.Summarized) {
+      return tokens;
+    }
+    turn.Status.Text = "Summarizing older messages";
+    c.Summary = await SmartContext.Summarize(
+      _engine,
+      c.Messages.Take(cut).Skip(c.Summarized),
+      c.Summary,
+      ctx,
+      turn.Cancel
+    );
+    c.Summarized = cut;
+    _slotOwner = null;
+    BuildMessages(turn);
+    tokens = await CountTokens(turn);
+    turn.Reply.Note += "Older messages were summarized to fit. ";
+    return tokens;
+  }
+
+  void Accept(Turn turn) {
+    turn.Accepted = true;
+    if (!turn.Regenerate && !turn.Queued) {
+      Input.Text = "";
+      _pending.Clear();
+      ShowAttachments();
+    }
+  }
+
+  async Task RestoreSnapshot(Turn turn, List<int> tokens) {
+    var v = turn.Values;
+    var c = turn.Chat;
+    string identity = Snapshots.Identity(v);
+    string chatFile = Snapshots.ChatFile(identity, c.Id);
+    try {
+      if (
+        Engines.HasSlots(_engine.Family)
+        && int.TryParse(v["chunk"], out int chunk)
+        && chunk > 0
+        && turn.User.Files != null
+        && turn.Images == 0
+      ) {
+        await Snapshots.Prefill(
+          _engine,
+          _slotDir,
+          identity,
+          tokens,
+          chunk,
+          s => turn.Status.Text = s,
+          turn.Cancel
+        );
+      } else if (
+        Engines.HasSlots(_engine.Family)
+        && v["chatSnapshot"] == "true"
+        && _slotOwner != c.Id
+        && File.Exists(Path.Combine(_slotDir, chatFile))
+      ) {
+        turn.Status.Text = "Restoring this chat";
+        await Snapshots.Slot(_engine, "restore", chatFile, turn.Cancel);
+      }
+    } catch (Exception e) when (e is not OperationCanceledException) {
+      turn.Reply.Note = "Snapshot skipped: " + e.Message + ". ";
+    }
+  }
+
+  static JsonObject RequestBody(Turn turn, int ctx, int used) {
+    var v = turn.Values;
+    int room = ctx == int.MaxValue ? -1 : ctx - used;
+    if (int.TryParse(v["maxTokens"], out int max) && max > 0) {
+      room = room < 0 ? max : Math.Min(room, max);
+    }
+    var body = new JsonObject {
+      ["messages"] = turn.Messages.DeepClone(),
+      ["stream"] = true,
+      ["cache_prompt"] = true,
+      ["timings_per_token"] = true,
+      ["return_progress"] = true,
+      ["max_tokens"] = room,
+      ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = turn.Think },
+    };
+    if (v["jsonSchema"].Trim() != "") {
+      body["response_format"] = new JsonObject {
+        ["type"] = "json_schema",
+        ["json_schema"] = new JsonObject {
+          ["name"] = "reply",
+          ["schema"] = JsonNode.Parse(v["jsonSchema"]),
+        },
+      };
+    }
+    if (v["grammar"].Trim() != "") {
+      body["grammar"] = v["grammar"];
+    }
+    Settings.Request(v, body);
+    return body;
+  }
+
+  async Task StreamSteps(Turn turn, JsonObject body) {
+    turn.Status.Text = "Reading your message…";
+    bool denied = false;
+    for (int step = 0; step < 8; step++) {
+      var calls = new SortedDictionary<int, (string Id, string Name, StringBuilder Args)>();
+      int before = turn.Content.Length;
+      body["messages"] = turn.Messages.DeepClone();
+      if (turn.Tools != null && !denied) {
+        body["tools"] = Tools.Definitions();
+      } else {
+        body.Remove("tools");
+      }
+      int current = step;
+      await _engine.Stream(body, j => OnDelta(turn, j, current, calls), turn.Cancel);
+      if (calls.Count == 0 || turn.Tools == null || denied) {
+        return;
+      }
+      turn.Messages.Add(ToolRequest(turn, before, calls));
+      denied = await RunTools(turn, calls, denied);
+      if (step == 7) {
+        turn.Reply.Note += "Stopped: too many tool steps in one answer. ";
+      } else if (
+        int.TryParse(turn.Values["ctx"], out int limit)
+        && (await _engine.Tokens(turn.Messages, turn.Think, turn.Cancel)).Count + 256 > limit
+      ) {
+        throw new Exception(
+          "The tool results filled the context. Start a new chat or raise the " + "context size."
+        );
+      }
+    }
+  }
+
+  void OnDelta(
+    Turn turn,
+    JsonNode j,
+    int step,
+    SortedDictionary<int, (string Id, string Name, StringBuilder Args)> calls
+  ) {
+    if (j["prompt_progress"] is { } progress) {
+      turn.Status.Text =
+        $"Reading: {(long)progress["processed"]:N0} of " + $"{(long)progress["total"]:N0} tokens";
+    }
+    var d = j["choices"]?.AsArray().FirstOrDefault()?["delta"];
+    string piece = (string)d?["content"];
+    string thought = (string)d?["reasoning_content"];
+    if (piece != null) {
+      turn.Content.Append(piece);
+    }
+    if (thought != null) {
+      turn.Thinking.Append(thought);
+    }
+    if (j["timings"] is { } t) {
+      Timings(t);
+    }
+    bool wrote = piece != null || thought != null;
+    if (wrote) {
+      _meter.Piece(_clock.Elapsed.TotalSeconds);
+    }
+    foreach (var tc in d?["tool_calls"]?.AsArray() ?? new JsonArray()) {
+      CollectToolCall(tc, step, calls);
+    }
+    if (wrote && (DateTime.UtcNow - turn.Drawn).TotalMilliseconds > 100) {
+      DrawReply(turn);
+    }
+  }
+
+  static void CollectToolCall(
+    JsonNode tc,
+    int step,
+    SortedDictionary<int, (string Id, string Name, StringBuilder Args)> calls
+  ) {
+    int index = (int?)tc["index"] ?? 0;
+    if (!calls.TryGetValue(index, out var call)) {
+      call = ($"call_{step}_{index}", "", new StringBuilder());
+    }
+    if ((string)tc["id"] is { Length: > 0 } id) {
+      call.Id = id;
+    }
+    if ((string)tc["function"]?["name"] is { Length: > 0 } name) {
+      call.Name = name;
+    }
+    call.Args.Append((string)tc["function"]?["arguments"]);
+    calls[index] = call;
+  }
+
+  void DrawReply(Turn turn) {
+    turn.Drawn = DateTime.UtcNow;
+    bool stick = Scroll.ScrollableHeight - Scroll.VerticalOffset < 140;
+    bool answering = turn.Content.Length > 0;
+    turn.Live.Text = answering ? turn.Content.ToString() : turn.Thinking.ToString();
+    turn.Status.Text = answering ? "Answering" : "Thinking";
+    if (stick) {
+      Scroll.ScrollToEnd();
+    }
+  }
+
+  static JsonObject ToolRequest(
+    Turn turn,
+    int before,
+    SortedDictionary<int, (string Id, string Name, StringBuilder Args)> calls
+  ) {
+    var requested = calls.Values.Select(k =>
+      (JsonNode)
+        new JsonObject {
+          ["id"] = k.Id,
+          ["type"] = "function",
+          ["function"] = new JsonObject { ["name"] = k.Name, ["arguments"] = k.Args.ToString() },
+        }
+    );
+    return new JsonObject {
+      ["role"] = "assistant",
+      ["content"] = turn.Content.ToString(before, turn.Content.Length - before),
+      ["tool_calls"] = new JsonArray(requested.ToArray()),
+    };
+  }
+
+  static async Task<bool> RunTools(
+    Turn turn,
+    SortedDictionary<int, (string Id, string Name, StringBuilder Args)> calls,
+    bool denied
+  ) {
+    foreach (var call in calls.Values) {
+      turn.Status.Text = "Using " + call.Name;
+      var (result, label, no) = denied
+        ? ("Not run: the user denied an earlier action.", call.Name, true)
+        : await turn.Tools.Run(call.Name, call.Args.ToString(), turn.Cancel);
+      denied |= no;
+      turn.Content.Append($"\n\n`[{(no ? "denied" : "tool")}] {label.Replace('`', '\'')}`\n\n");
+      turn.Messages.Add(
+        new JsonObject {
+          ["role"] = "tool",
+          ["tool_call_id"] = call.Id,
+          ["content"] = result,
+        }
+      );
+    }
+    return denied;
+  }
+
+  async Task SaveSnapshot(Turn turn) {
+    var v = turn.Values;
+    if (!Engines.HasSlots(_engine.Family) || v["chatSnapshot"] != "true") {
+      return;
+    }
+    try {
+      turn.Status.Text = "Saving a snapshot";
+      string file = Snapshots.ChatFile(Snapshots.Identity(v), turn.Chat.Id);
+      await Snapshots.Slot(_engine, "save", file, turn.Cancel);
+      bool limited = double.TryParse(
+        v["snapshotGiB"],
+        System.Globalization.CultureInfo.InvariantCulture,
+        out double limit
+      );
+      Snapshots.Prune(_slotDir, limited ? limit : 6);
+    } catch (Exception e) when (e is not OperationCanceledException) {
+      turn.Reply.Note = "Snapshot not saved: " + e.Message + ". ";
+    }
+  }
+
+  void KeepReply(Turn turn) {
+    var reply = turn.Reply;
+    var messages = turn.Chat.Messages;
+    reply.Content = turn.Content.ToString();
+    reply.Thinking = turn.Thinking.Length > 0 ? turn.Thinking.ToString() : null;
     if (reply.Content == "" && string.IsNullOrEmpty(reply.Note)) {
       reply.Note = "The model did not send an answer. Try again.";
     }
-    if (old != null && content.Length == 0) {
-      c.Messages.Add(old);
+    if (turn.Old != null && turn.Content.Length == 0) {
+      messages.Add(turn.Old);
       if (reply.Note != "Stopped.") {
         Warn(reply.Note);
       }
-    } else if (accepted || content.Length > 0) {
-      c.Messages.Add(reply);
+    } else if (turn.Accepted || turn.Content.Length > 0) {
+      messages.Add(reply);
     } else {
-      c.Messages.Remove(user);
+      messages.Remove(turn.User);
       if (!string.IsNullOrEmpty(reply.Note) && reply.Note != "Stopped.") {
         Warn(reply.Note);
       }
     }
+  }
 
-    long h = _engine.Hits - hits;
-    long miss = _engine.Misses - misses;
-    if (h + miss > 0) {
-      _stats["expert"].Text = $"{100.0 * h / (h + miss):0.0}%";
+  void ShowExpertHits(long hits, long misses) {
+    if (hits + misses > 0) {
+      _stats["expert"].Text = $"{100.0 * hits / (hits + misses):0.0}%";
     }
+  }
+
+  void EndTurn(Turn turn) {
     _meter.End(_clock.Elapsed.TotalSeconds, _readSeconds, _writeSpeed);
     _busy.Dispose();
     _busy = null;
@@ -1727,7 +1882,7 @@ public partial class MainWindow : Window {
     SetBusy(false);
     SaveChats();
     ListChats();
-    if (_chat == c) {
+    if (_chat == turn.Chat) {
       RenderChat();
       Input.Focus();
     }
@@ -1844,17 +1999,19 @@ public partial class MainWindow : Window {
     }
   }
 
+  static Expander Section(string title, bool open) {
+    return new() {
+      Header = title,
+      Content = new StackPanel(),
+      IsExpanded = open,
+      Margin = new Thickness(0, 4, 0, 4),
+      HorizontalAlignment = HorizontalAlignment.Stretch,
+    };
+  }
+
   void BuildSettings() {
-    Expander Drop(string title, bool open) =>
-      new() {
-        Header = title,
-        Content = new StackPanel(),
-        IsExpanded = open,
-        Margin = new Thickness(0, 4, 0, 4),
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-      };
     foreach (string name in Settings.Groups) {
-      var group = Drop(
+      var group = Section(
         name,
         Settings.All.Any(s => s.Group == name && Settings.Typical.Contains(s.Key))
       );
@@ -1862,150 +2019,181 @@ public partial class MainWindow : Window {
       PanelFor(name).Children.Add(group);
     }
     foreach (var s in Settings.All.OrderByDescending(s => Settings.Typical.Contains(s.Key))) {
-      var group = _groups[s.Group];
-      var row = new StackPanel { Margin = new Thickness(0, 6, 0, 10) };
-      string badge = s.Status == "" ? "" : $"  ·  {s.Status}";
-      Action fill;
-      if (s.Kind == Kind.Bool) {
-        var box = new CheckBox { Content = Text(s.Label + badge) };
-        box.Click += (_, _) => Set(s.Key, box.IsChecked == true ? "true" : "false");
-        row.Children.Add(box);
-        fill = () => box.IsChecked = _values[s.Key] == "true";
-      } else {
-        row.Children.Add(Text(s.Label + badge));
-        if (s.Kind == Kind.Choice) {
-          var box = new ComboBox { Margin = new Thickness(0, 4, 0, 0) };
-          foreach (string c in s.Choices) {
-            box.Items.Add(
-              new ComboBoxItem {
-                Content =
-                  c == "" ? "(engine default)"
-                  : s.Key == "engineKind" ? Engines.All.First(e => e.Id == c).Name
-                  : c,
-                Tag = c,
-              }
-            );
-          }
-          box.SelectionChanged += (_, _) => {
-            if (box.SelectedItem is ComboBoxItem i) {
-              Set(s.Key, (string)i.Tag);
-            }
-          };
-          row.Children.Add(box);
-          fill = () =>
-            box.SelectedItem = box
-              .Items.Cast<ComboBoxItem>()
-              .FirstOrDefault(i => (string)i.Tag == _values[s.Key]);
-        } else if (s.Key is "hsPreload" or "hsDecode") {
-          var box = new ComboBox { Margin = new Thickness(0, 4, 0, 0) };
-          box.SelectionChanged += (_, _) => {
-            if (box.SelectedItem is ComboBoxItem i) {
-              Set(s.Key, (string)i.Tag);
-            }
-          };
-          row.Children.Add(box);
-          fill = () => {
-            box.Items.Clear();
-            box.Items.Add(
-              new ComboBoxItem {
-                Content = s.Key == "hsDecode" ? "(the profile I am editing)" : "(none)",
-                Tag = "",
-              }
-            );
-            foreach (
-              string name in Settings
-                .BuiltIn.Select(b => b.Name)
-                .Concat(_saved.Keys.OrderBy(k => k))
-            ) {
-              box.Items.Add(new ComboBoxItem { Content = name, Tag = name });
-            }
-            string now = _values[s.Key];
-            if (now != "" && !box.Items.Cast<ComboBoxItem>().Any(i => (string)i.Tag == now)) {
-              box.Items.Add(new ComboBoxItem { Content = "(missing) " + now, Tag = now });
-            }
-            box.SelectedItem = box
-              .Items.Cast<ComboBoxItem>()
-              .FirstOrDefault(i => (string)i.Tag == now);
-          };
-          _pickers.Add(fill);
-        } else {
-          var box = new TextBox();
-          if (s.Key == "system") {
-            box.AcceptsReturn = true;
-            box.TextWrapping = TextWrapping.Wrap;
-            box.MinHeight = 70;
-          }
-          box.TextChanged += (_, _) => Set(s.Key, box.Text);
-          var line = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
-          if (s.Kind is Kind.File or Kind.Folder) {
-            var browse = new Button { Content = "Browse", Margin = new Thickness(6, 0, 0, 0) };
-            browse.Click += (_, _) => {
-              if (s.Kind == Kind.File) {
-                var d = new OpenFileDialog { Filter = "Model files|*.gguf|All files|*.*" };
-                if (d.ShowDialog() == true) {
-                  box.Text = d.FileName;
-                }
-              } else {
-                var d = new OpenFolderDialog();
-                if (d.ShowDialog() == true) {
-                  box.Text = d.FolderName;
-                }
-              }
-            };
-            DockPanel.SetDock(browse, Dock.Right);
-            line.Children.Add(browse);
-          }
-          line.Children.Add(box);
-          row.Children.Add(line);
-          fill = () => box.Text = _values[s.Key];
-          if (s.Key == "system") {
-            var presets = new ComboBox {
-              Margin = new Thickness(0, 4, 0, 0),
-              ToolTip = "Start from a preset",
-            };
-            foreach (var (name, _) in Settings.Prompts) {
-              presets.Items.Add(name);
-            }
-            presets.SelectionChanged += (_, _) => {
-              if (presets.SelectedIndex >= 0) {
-                box.Text = Settings.Prompts[presets.SelectedIndex].Text;
-                presets.SelectedIndex = -1;
-              }
-            };
-            row.Children.Add(presets);
-          }
-        }
-      }
-      if (s.Help != "") {
-        row.Children.Add(Text(s.Help, s.Status == "Leave off" ? "AccentText" : "T3", 12));
-      }
-      if (s.Key == "engineKind") {
-        var find = new Button {
-          Content = "Find engines…",
-          Margin = new Thickness(0, 8, 0, 0),
-          HorizontalAlignment = HorizontalAlignment.Left,
-          Padding = new Thickness(10, 4, 10, 4),
-          ToolTip =
-            "Looks for CruxVK, llama.cpp, Ollama, LM Studio and KoboldCpp on this " + "PC",
-        };
-        find.Click += (_, _) => OpenEngineFinder();
-        row.Children.Add(find);
-      }
-      var home = (StackPanel)group.Content;
-      if (!Settings.Typical.Contains(s.Key)) {
-        if (!_advanced.TryGetValue(s.Group, out var more)) {
-          more = Drop("Advanced", false);
-          _advanced[s.Group] = more;
-          home.Children.Add(more);
-        }
-        home = (StackPanel)more.Content;
-      }
-      home.Children.Add(row);
-      _rows.Add((s, row, fill));
+      AddSettingRow(s);
     }
     ((StackPanel)_groups["Hot switch"].Content).Children.Insert(0, _hotNote);
     SettingsTabs.SelectedIndex = 0;
     FillSettings();
+  }
+
+  void AddSettingRow(Setting s) {
+    var row = new StackPanel { Margin = new Thickness(0, 6, 0, 10) };
+    var fill = AddControl(s, row);
+    if (s.Help != "") {
+      row.Children.Add(Text(s.Help, s.Status == "Leave off" ? "AccentText" : "T3", 12));
+    }
+    if (s.Key == "engineKind") {
+      row.Children.Add(FindEnginesButton());
+    }
+    HomeFor(s).Children.Add(row);
+    _rows.Add((s, row, fill));
+  }
+
+  Action AddControl(Setting s, StackPanel row) {
+    string badge = s.Status == "" ? "" : $"  ·  {s.Status}";
+    if (s.Kind == Kind.Bool) {
+      var box = new CheckBox { Content = Text(s.Label + badge) };
+      box.Click += (_, _) => Set(s.Key, box.IsChecked == true ? "true" : "false");
+      row.Children.Add(box);
+      return () => box.IsChecked = _values[s.Key] == "true";
+    }
+    row.Children.Add(Text(s.Label + badge));
+    if (s.Kind == Kind.Choice) {
+      return AddChoice(s, row);
+    }
+    if (s.Key is "hsPreload" or "hsDecode") {
+      return AddProfilePicker(s, row);
+    }
+    return AddInput(s, row);
+  }
+
+  ComboBox SettingCombo(Setting s, StackPanel row) {
+    var box = new ComboBox { Margin = new Thickness(0, 4, 0, 0) };
+    box.SelectionChanged += (_, _) => {
+      if (box.SelectedItem is ComboBoxItem i) {
+        Set(s.Key, (string)i.Tag);
+      }
+    };
+    row.Children.Add(box);
+    return box;
+  }
+
+  static void Choose(ComboBox box, string tag) {
+    box.SelectedItem = box.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == tag);
+  }
+
+  Action AddChoice(Setting s, StackPanel row) {
+    var box = SettingCombo(s, row);
+    foreach (string c in s.Choices) {
+      box.Items.Add(
+        new ComboBoxItem {
+          Content =
+            c == "" ? "(engine default)"
+            : s.Key == "engineKind" ? Engines.All.First(e => e.Id == c).Name
+            : c,
+          Tag = c,
+        }
+      );
+    }
+    return () => Choose(box, _values[s.Key]);
+  }
+
+  Action AddProfilePicker(Setting s, StackPanel row) {
+    var box = SettingCombo(s, row);
+    Action fill = () => FillProfilePicker(s, box);
+    _pickers.Add(fill);
+    return fill;
+  }
+
+  void FillProfilePicker(Setting s, ComboBox box) {
+    box.Items.Clear();
+    box.Items.Add(
+      new ComboBoxItem {
+        Content = s.Key == "hsDecode" ? "(the profile I am editing)" : "(none)",
+        Tag = "",
+      }
+    );
+    var names = Settings.BuiltIn.Select(b => b.Name).Concat(_saved.Keys.OrderBy(k => k));
+    foreach (string name in names) {
+      box.Items.Add(new ComboBoxItem { Content = name, Tag = name });
+    }
+    string now = _values[s.Key];
+    if (now != "" && !box.Items.Cast<ComboBoxItem>().Any(i => (string)i.Tag == now)) {
+      box.Items.Add(new ComboBoxItem { Content = "(missing) " + now, Tag = now });
+    }
+    Choose(box, now);
+  }
+
+  Action AddInput(Setting s, StackPanel row) {
+    var box = new TextBox();
+    if (s.Key == "system") {
+      box.AcceptsReturn = true;
+      box.TextWrapping = TextWrapping.Wrap;
+      box.MinHeight = 70;
+    }
+    box.TextChanged += (_, _) => Set(s.Key, box.Text);
+    var line = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+    if (s.Kind is Kind.File or Kind.Folder) {
+      var browse = BrowseButton(s.Kind, box);
+      DockPanel.SetDock(browse, Dock.Right);
+      line.Children.Add(browse);
+    }
+    line.Children.Add(box);
+    row.Children.Add(line);
+    if (s.Key == "system") {
+      row.Children.Add(PromptPresets(box));
+    }
+    return () => box.Text = _values[s.Key];
+  }
+
+  static Button BrowseButton(Kind kind, TextBox into) {
+    var browse = new Button { Content = "Browse", Margin = new Thickness(6, 0, 0, 0) };
+    browse.Click += (_, _) => {
+      if (kind == Kind.File) {
+        var d = new OpenFileDialog { Filter = "Model files|*.gguf|All files|*.*" };
+        if (d.ShowDialog() == true) {
+          into.Text = d.FileName;
+        }
+      } else {
+        var d = new OpenFolderDialog();
+        if (d.ShowDialog() == true) {
+          into.Text = d.FolderName;
+        }
+      }
+    };
+    return browse;
+  }
+
+  static ComboBox PromptPresets(TextBox into) {
+    var presets = new ComboBox {
+      Margin = new Thickness(0, 4, 0, 0),
+      ToolTip = "Start from a preset",
+    };
+    foreach (var (name, _) in Settings.Prompts) {
+      presets.Items.Add(name);
+    }
+    presets.SelectionChanged += (_, _) => {
+      if (presets.SelectedIndex >= 0) {
+        into.Text = Settings.Prompts[presets.SelectedIndex].Text;
+        presets.SelectedIndex = -1;
+      }
+    };
+    return presets;
+  }
+
+  Button FindEnginesButton() {
+    var find = new Button {
+      Content = "Find engines…",
+      Margin = new Thickness(0, 8, 0, 0),
+      HorizontalAlignment = HorizontalAlignment.Left,
+      Padding = new Thickness(10, 4, 10, 4),
+      ToolTip = "Looks for CruxVK, llama.cpp, Ollama, LM Studio and KoboldCpp on this " + "PC",
+    };
+    find.Click += (_, _) => OpenEngineFinder();
+    return find;
+  }
+
+  StackPanel HomeFor(Setting s) {
+    var home = (StackPanel)_groups[s.Group].Content;
+    if (Settings.Typical.Contains(s.Key)) {
+      return home;
+    }
+    if (!_advanced.TryGetValue(s.Group, out var more)) {
+      more = Section("Advanced", false);
+      _advanced[s.Group] = more;
+      home.Children.Add(more);
+    }
+    return (StackPanel)more.Content;
   }
 
   void FillSettings() {
@@ -2276,6 +2464,15 @@ public partial class MainWindow : Window {
       IsCancel = true,
       MinWidth = 90,
     };
+    var window = VramWindow(box, ok, skip);
+    ok.Click += (_, _) => SaveVram(box, window);
+    window.ShowDialog();
+    _prefs.VramAsked = true;
+    SavePrefs();
+    FillSettings();
+  }
+
+  Window VramWindow(TextBox box, Button ok, Button skip) {
     var buttons = new StackPanel {
       Orientation = Orientation.Horizontal,
       HorizontalAlignment = HorizontalAlignment.Right,
@@ -2308,28 +2505,26 @@ public partial class MainWindow : Window {
       ResizeMode = ResizeMode.NoResize,
     };
     window.SetResourceReference(BackgroundProperty, "Bg");
-    ok.Click += (_, _) => {
-      if (
-        !double.TryParse(
-          box.Text.Trim().Replace(',', '.'),
-          System.Globalization.NumberStyles.Float,
-          System.Globalization.CultureInfo.InvariantCulture,
-          out double gb
-        )
-        || gb < 0.5
-        || gb > 512
-      ) {
-        box.Focus();
-        return;
-      }
-      _prefs.VramGiB = gb;
-      Specs.Manual = gb;
-      window.DialogResult = true;
-    };
-    window.ShowDialog();
-    _prefs.VramAsked = true;
-    SavePrefs();
-    FillSettings();
+    return window;
+  }
+
+  void SaveVram(TextBox box, Window window) {
+    if (
+      !double.TryParse(
+        box.Text.Trim().Replace(',', '.'),
+        System.Globalization.NumberStyles.Float,
+        System.Globalization.CultureInfo.InvariantCulture,
+        out double gb
+      )
+      || gb < 0.5
+      || gb > 512
+    ) {
+      box.Focus();
+      return;
+    }
+    _prefs.VramGiB = gb;
+    Specs.Manual = gb;
+    window.DialogResult = true;
   }
 
   void Warn(string message) {
