@@ -20,7 +20,7 @@ jobs:
     outputs:
       version: ${{ steps.tag.outputs.version }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
       - name: Check the tag
@@ -59,7 +59,7 @@ jobs:
       CRUXDESK_CI: '1'
       VERSION: ${{ needs.ready.outputs.version }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/dotnet
       - name: Fetch the engine
         env:
@@ -77,7 +77,7 @@ jobs:
         run: |
           dotnet build tests\FakeEngine -c Release
           dotnet test tests\CruxDesk.Tests -c Release --filter "Category=Package" --logger "console;verbosity=normal" --blame-hang-timeout 10m
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: cruxdesk-release
           path: |
@@ -96,7 +96,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: cruxdesk-release
       - name: Check the checksum
