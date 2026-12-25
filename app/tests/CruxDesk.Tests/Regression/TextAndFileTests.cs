@@ -110,7 +110,11 @@ public class TextAndFileTests {
     Assert.Equal(0, Snapshots.Best(tmp.Path, "other", edited));
     Assert.Equal(0, Snapshots.Best(Path.Combine(tmp.Path, "none"), "id", edited));
     string mine = tmp.File("keep-me.bin");
+    string document = tmp.File("doc_0123456789abcdef.bin");
+    string about = tmp.File("doc_0123456789abcdef.json", "{}");
     Snapshots.Prune(tmp.Path, 0);
+    Assert.False(File.Exists(document));
+    Assert.False(File.Exists(about));
     Assert.Equal(new[] { mine }, Directory.GetFiles(tmp.Path));
   }
 

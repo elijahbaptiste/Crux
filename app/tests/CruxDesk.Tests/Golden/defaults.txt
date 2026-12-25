@@ -114,6 +114,7 @@ system=
 compress=false
 summarize=false
 chatSnapshot=false
+resumeDocs=false
 chunk=0
 snapshotDir=
 snapshotGiB=6

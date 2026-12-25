@@ -79,6 +79,8 @@ server.Prefixes.Add($"http://127.0.0.1:{port}/");
 server.Start();
 int health = 0;
 int asked = 0;
+var cached = new List<int>();
+bool damaged = false;
 while (true) {
   var c = await server.GetContextAsync();
   _ = Task.Run(() => Handle(c));
@@ -221,6 +223,59 @@ async Task ServeStream(HttpListenerContext c, string last) {
   await Write(c, "data: [DONE]\n\n");
 }
 
+void ChangeSlot(HttpListenerContext c, string body) {
+  string action = c.Request.Url.Query;
+  lock (cached) {
+    if (action.Contains("erase")) {
+      cached.Clear();
+      damaged = false;
+      return;
+    }
+    string file = Path.Combine(slots, body.Split('"')[3]);
+    if (action.Contains("save")) {
+      File.WriteAllText(file, string.Join(",", cached));
+    } else if (File.Exists(file)) {
+      cached.Clear();
+      cached.AddRange(
+        File.ReadAllText(file)
+          .Split(',', StringSplitOptions.RemoveEmptyEntries)
+          .Select(x => int.TryParse(x, out int n) ? n : 0)
+      );
+      damaged = Environment.GetEnvironmentVariable("FAKE_BAD_RESTORE") == "1";
+    }
+  }
+}
+
+string Completion(string body) {
+  var request = JsonNode.Parse(body);
+  var prompt = request["prompt"].AsArray().Select(x => (int)x).ToList();
+  lock (cached) {
+    int same = 0;
+    if ((bool)request["cache_prompt"]) {
+      while (same < cached.Count && same < prompt.Count && cached[same] == prompt[same]) {
+        same++;
+      }
+    } else {
+      damaged = false;
+    }
+    cached.Clear();
+    cached.AddRange(prompt);
+    var steps = Enumerable
+      .Range(0, (int)request["n_predict"])
+      .Select(i =>
+        (JsonNode)
+          new JsonObject {
+            ["id"] = (prompt.Count + i) % 100,
+            ["logprob"] = damaged ? -1.5 : -0.5,
+          }
+      );
+    return new JsonObject {
+      ["timings"] = new JsonObject { ["cache_n"] = same },
+      ["completion_probabilities"] = new JsonArray(steps.ToArray()),
+    }.ToJsonString();
+  }
+}
+
 async Task ServeControl(HttpListenerContext c, string path, string body) {
   if (
     path == "/health"
@@ -228,8 +283,12 @@ async Task ServeControl(HttpListenerContext c, string path, string body) {
   ) {
     c.Response.StatusCode = 503;
   }
-  if (path.StartsWith("/slots") && c.Request.Url.Query.Contains("save")) {
-    File.WriteAllText(Path.Combine(slots, body.Split('"')[3]), "slot");
+  if (path.StartsWith("/slots")) {
+    ChangeSlot(c, body);
+  }
+  if (path == "/completion" && body.Contains("\"n_probs\"")) {
+    await Write(c, Completion(body));
+    return;
   }
   await Write(
     c,

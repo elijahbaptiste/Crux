@@ -2,7 +2,6 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 
 namespace CruxDesk;
 
@@ -76,19 +75,11 @@ public static class Snapshots {
   }
 
   public static void Prune(string dir, double budgetGiB) {
-    if (!Directory.Exists(dir)) {
-      return;
-    }
-    var files = new DirectoryInfo(dir)
-      .GetFiles("*.bin")
-      .Where(f => Regex.IsMatch(f.Name, @"^([0-9a-f]{16}_\d+|chat_[0-9a-f]+_[0-9a-f]{8})\.bin$"))
-      .OrderByDescending(f => f.LastWriteTimeUtc)
-      .ToList();
     double total = 0;
-    foreach (var f in files) {
+    foreach (var f in Resume.States(dir)) {
       total += f.Length;
       if (total > budgetGiB * (1L << 30)) {
-        f.Delete();
+        Resume.Delete(f.FullName);
       }
     }
   }

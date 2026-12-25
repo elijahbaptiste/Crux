@@ -63,6 +63,7 @@ public partial class MainWindow : Window {
   CancellationTokenSource _busy;
   CancellationTokenSource _loading;
   string _slotOwner;
+  Resume _resume;
   bool _filling;
   string _engineDir =>
     _values.GetValueOrDefault("engineDir") is { Length: > 0 } d
@@ -985,11 +986,7 @@ public partial class MainWindow : Window {
     }
     _chats.Remove(c);
     try {
-      if (Directory.Exists(_slotDir)) {
-        foreach (string f in Directory.GetFiles(_slotDir, $"chat_{c.Id}_*.bin")) {
-          File.Delete(f);
-        }
-      }
+      Resume.DeleteChat(_slotDir, c.Id);
     } catch { }
     if (_chats.Count == 0) {
       _chats.Add(new Chat());
@@ -1545,7 +1542,9 @@ public partial class MainWindow : Window {
     }
     Accept(turn);
 
-    await RestoreSnapshot(turn, tokens);
+    if (!await ResumeDocument(turn, tokens)) {
+      await RestoreSnapshot(turn, tokens);
+    }
     await StreamSteps(turn, RequestBody(turn, ctx, used));
     await SaveSnapshot(turn);
     _slotOwner = turn.Chat.Id;
@@ -1665,6 +1664,69 @@ public partial class MainWindow : Window {
       ShowAttachments();
     }
   }
+
+  async Task<bool> ResumeDocument(Turn turn, List<int> tokens) {
+    var v = turn.Values;
+    if (
+      v["resumeDocs"] != "true"
+      || !Engines.HasSlots(_engine.Family)
+      || turn.Images > 0
+      || turn.Tools != null
+      || v["searchFolder"] != ""
+      || tokens.Count < Resume.MinTokens
+      || Resume.DocumentsOnly(turn.Messages) is not { } documents
+    ) {
+      return false;
+    }
+    try {
+      var start = await _engine.Tokens(documents, turn.Think, turn.Cancel);
+      var request = new ResumeRequest(
+        _slotDir,
+        Resume.Key(_engine.Signature),
+        tokens,
+        Resume.SharedStart(tokens, start),
+        SnapshotBudget(v),
+        turn.Chat.Id,
+        turn.Chat.Title,
+        _slotOwner == turn.Chat.Id,
+        turn.User.Files != null
+      );
+      _resume ??= new Resume(_engine.Post);
+      var outcome = await _resume.Open(request, s => turn.Status.Text = s, turn.Cancel);
+      turn.Reply.Note += ResumeNote(outcome);
+      Snapshots.Prune(_slotDir, request.BudgetGiB);
+      return outcome.Result != ResumeResult.NotUsed;
+    } catch (Exception e) when (e is not OperationCanceledException) {
+      turn.Reply.Note += "Resume skipped: " + e.Message + ". ";
+      return false;
+    }
+  }
+
+  static string ResumeNote(ResumeOutcome o) =>
+    o.Result switch {
+      ResumeResult.Restored => "Reopened the document from a saved state (experimental). ",
+      ResumeResult.Saved =>
+        $"Saved this document for next time: {SavedStatesWindow.Size(o.Bytes)} "
+          + "on this PC, including its text. ",
+      ResumeResult.NotSaved => $"The document was not saved for next time: {o.Why}. ",
+      ResumeResult.Reread => $"The saved document could not be used ({o.Why}), so it was read "
+        + "again. ",
+      ResumeResult.Rejected =>
+        "A saved state did not give the same result after reopening, so the "
+          + "document was read again. Resume is off for these engine settings "
+          + "until you restart the "
+          + "app. ",
+      _ => "",
+    };
+
+  static double SnapshotBudget(Dictionary<string, string> v) =>
+    double.TryParse(
+      v["snapshotGiB"],
+      System.Globalization.CultureInfo.InvariantCulture,
+      out double limit
+    )
+      ? limit
+      : 6;
 
   async Task RestoreSnapshot(Turn turn, List<int> tokens) {
     var v = turn.Values;
@@ -1881,12 +1943,7 @@ public partial class MainWindow : Window {
       turn.Status.Text = "Saving a snapshot";
       string file = Snapshots.ChatFile(Snapshots.Identity(v), turn.Chat.Id);
       await Snapshots.Slot(_engine, "save", file, turn.Cancel);
-      bool limited = double.TryParse(
-        v["snapshotGiB"],
-        System.Globalization.CultureInfo.InvariantCulture,
-        out double limit
-      );
-      Snapshots.Prune(_slotDir, limited ? limit : 6);
+      Snapshots.Prune(_slotDir, SnapshotBudget(v));
     } catch (Exception e) when (e is not OperationCanceledException) {
       turn.Reply.Note = "Snapshot not saved: " + e.Message + ". ";
     }
@@ -2083,6 +2140,9 @@ public partial class MainWindow : Window {
     if (s.Key == "engineKind") {
       row.Children.Add(FindEnginesButton());
     }
+    if (s.Key == "resumeDocs") {
+      row.Children.Add(SavedStatesButton());
+    }
     HomeFor(s).Children.Add(row);
     _rows.Add((s, row, fill));
   }
@@ -2231,6 +2291,24 @@ public partial class MainWindow : Window {
     };
     find.Click += (_, _) => OpenEngineFinder();
     return find;
+  }
+
+  Button SavedStatesButton() {
+    var open = new Button {
+      Content = "Saved states…",
+      Margin = new Thickness(0, 8, 0, 0),
+      HorizontalAlignment = HorizontalAlignment.Left,
+      Padding = new Thickness(10, 4, 10, 4),
+      ToolTip = "See the size of saved model states and delete them",
+    };
+    open.Click += (_, _) => {
+      if (_busy != null) {
+        Warn("Wait for the model to finish first.");
+        return;
+      }
+      new SavedStatesWindow(_slotDir, SnapshotBudget(_values)) { Owner = this }.ShowDialog();
+    };
+    return open;
   }
 
   StackPanel HomeFor(Setting s) {
