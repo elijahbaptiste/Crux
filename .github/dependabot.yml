@@ -1,0 +1,28 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/dotnet
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: [ '*' ]
+
+  - package-ecosystem: nuget
+    directories:
+      - /app
+      - /app/tests/CruxDesk.Tests
+      - /app/tests/CruxDesk.UserTests
+      - /app/tools/Style
+    schedule:
+      interval: weekly
+    groups:
+      packages:
+        patterns: [ '*' ]
+
+  - package-ecosystem: dotnet-sdk
+    directory: /.github/dotnet
+    schedule:
+      interval: weekly

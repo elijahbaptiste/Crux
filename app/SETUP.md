@@ -28,6 +28,13 @@ Before you run it:
 
 1. Download only from the releases address in step 1.
 2. Check the file. In the folder with the zip, open a terminal and run `Get-FileHash .\CruxDesk.zip`. The result should match the value in the `CruxDesk.zip.sha256` file on the release page, and the `sha256` value GitHub shows next to `CruxDesk.zip`. Capital letters do not matter. If it differs, delete the file.
+3. Optional: confirm the file was built by GitHub from this project. Install the [GitHub CLI](https://cli.github.com), sign in once with `gh auth login`, then run:
+
+   ```powershell
+   gh attestation verify .\CruxDesk.zip --repo elijahbaptiste/Crux --signer-workflow elijahbaptiste/Crux/.github/workflows/cruxdesk-release.yml
+   ```
+
+   It ends with `Verification succeeded`. If it does not, delete the file. This shows where the file was built. It does not replace a code signature, so Windows may still warn you.
 
 Then:
 

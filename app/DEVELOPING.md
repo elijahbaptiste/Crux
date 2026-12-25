@@ -81,7 +81,37 @@ If loading stalls with an engine in a new folder, add an antivirus exclusion for
 
 No release has been published yet.
 
-`.\publish.ps1` builds `dist\CruxDesk.zip`. It needs `engine\` filled in, and Visual Studio 2022 for the Microsoft C++ runtime files.
+A release is built on GitHub from a version tag (workflow `CruxDesk release`). It runs every check, builds `CruxDesk.zip` and its checksum, starts, installs and updates from that zip, records where it was built, and saves a **draft**. Nothing is public until you press **Publish release**.
+
+### The engine files
+
+The engine is not in the repository, so it is supplied as a separate package and pinned by its SHA-256 in `engine-package.json`. Until a package is pinned, a release stops and says so. On the PC that has the engine in `app\engine\`:
+
+1. Run `.\tools\pack-engine.ps1 engine-1`. It writes `dist\engine.zip` and updates `engine-package.json`.
+2. On GitHub, create a release with the tag `engine-1`, tick **Set as a pre-release**, attach `engine.zip` and publish it. The app's updater ignores it.
+3. Commit `engine-package.json` through a pull request. Use a new tag (`engine-2`, …) whenever the engine changes.
+
+The engine package is public, as is every release download.
+
+### Releasing a version
+
+1. Update `RELEASE-NOTES.md` and `CHANGELOG.md` and merge them.
+2. On an up-to-date `main`, run `.\release.ps1 0.2.0`. It pushes the tag `cruxdesk-v0.2.0`.
+3. When the workflow finishes, open the draft under Releases and do the checks below.
+4. Press **Publish release**. Published copies update themselves from these releases; a source build only says a new version is out.
+
+### Before you publish
+
+GitHub's machines have no graphics card, and connecting your own PC to a public repository would let strangers run code on it. So check these by hand, with the draft's `CruxDesk.zip`:
+
+- [ ] Extract it and run `install.ps1`.
+- [ ] Load a real model with the CruxVK engine and get a sensible reply.
+- [ ] Graphics memory use stays under your limit and drops after unloading.
+- [ ] A long reply finishes without the watchdog stopping the engine by mistake.
+
+### What is in the zip
+
+`.\publish.ps1` builds the same zip on your own PC in `dist\`. It needs `engine\` filled in, and Visual Studio for the Microsoft C++ runtime files.
 
 | In the zip | Not in the zip |
 |---|---|
@@ -91,11 +121,13 @@ No release has been published yet.
 | `install.ps1` (Start menu shortcut) | |
 | Setup guide, README, release notes, `LICENSE`, `THIRD-PARTY-NOTICES.txt` | |
 
-To release version 0.2.0, run `.\release.ps1 0.2.0` and follow its link. It uses the tag `cruxdesk-v0.2.0` with `CruxDesk.zip` attached. Published copies update themselves from these releases; a source build only says a new version is out.
-
 ## Checks
 
-`.github/workflows/cruxdesk-checks.yml` runs the build, the self-test and the UI test below on a GitHub-hosted Windows machine (by hand from the Actions tab, or on a pull request that changes `app/`). That machine has no graphics card, so it sets `CRUXDESK_CI=1`, which skips the two checks that read real graphics hardware.
+`.github/workflows/cruxdesk-checks.yml` runs on every pull request, on every push to `main`, nightly and weekly, on GitHub-hosted machines. They have no graphics card, so `CRUXDESK_CI=1` skips the two checks that read real graphics hardware.
+
+The job **All checks passed** succeeds only when every other job did. It is the one check to require in the branch rule for `main`. A new job must be added to its `needs` list.
+
+The workflow also scans the C# code and the workflows with CodeQL. Dependabot proposes updates to the actions, NuGet packages and .NET SDK each week. Actions are pinned to commit hashes, and the SDK version is in `.github/dotnet/global.json`.
 
 No model is loaded and the GPU is not used. Run one check at a time.
 
@@ -126,11 +158,13 @@ The C# code follows the [Google C# style guide](https://google.github.io/stylegu
 | Check | `dotnet run --project tools\Style -- check .` |
 | Reformat | `dotnet run --project tools\Style -- fix .` |
 
-GitHub runs the check on every push. `fix` handles layout, braces and C# comments. Names, long lines, long functions and comments in other files it only reports.
+GitHub runs the check on every pull request. `fix` handles layout, braces and C# comments. Names, long lines, long functions and comments in other files it only reports.
 
 ## Tests
 
-GitHub runs all of these on Windows for every push to `cruxdesk-testing-main` and every pull request that changes `app/` (workflow `CruxDesk checks`). Any failure fails the run. None of them needs a graphics card, a model or a real engine: `tests\FakeEngine` and imitation servers stand in.
+GitHub runs all of these on Windows (workflow `CruxDesk checks`). Any failure fails the run. None of them needs a graphics card, a model or a real engine: `tests\FakeEngine` and imitation servers stand in.
+
+The line coverage of the regression tests may not drop below `MINIMUM_LINES` in the workflow.
 
 | What | Run it | Covers |
 |---|---|---|
@@ -144,15 +178,16 @@ GitHub runs all of these on Windows for every push to `cruxdesk-testing-main` an
 
 | Type | Where | When |
 | --- | --- | --- |
-| Smoke | `Category=Smoke` | First on every push. Everything else waits for it. |
-| Unit | `Category=Regression` | Every push |
-| Integration | `Category=System` | Every push |
-| Contract | `Category=Contract` | Every push, against live Hugging Face and GitHub too |
-| User interface and lifecycle | `CruxDesk.UserTests` | Every push |
-| Visual regression | `Category=Visual`, baselines in `Golden/screens.txt` | Every push |
-| Network, security, accessibility | Categories of the same names | Every push |
-| Stress and soak | `Category=Stress` | Every push for 1 minute, weekly for 30 |
-| Compatibility | Windows Server 2022 and 2025 | Every push |
+| Smoke | `Category=Smoke` | First on every run. Everything else waits for it. |
+| Unit | `Category=Regression` | Every pull request and push to `main` |
+| Integration | `Category=System` | Every pull request and push to `main` |
+| Contract | `Category=Contract` | Every run, against live Hugging Face and GitHub too. Outages are retried. |
+| Packaged download | `Category=Package` | Every run, with a test-only zip; every release, with the real one |
+| User interface and lifecycle | `CruxDesk.UserTests` | Every pull request and push to `main` |
+| Visual regression | `Category=Visual`, baselines in `Golden/screens.txt` | Every pull request and push to `main` |
+| Network, security, accessibility | Categories of the same names | Every pull request and push to `main` |
+| Stress and soak | `Category=Stress` | Every run for 1 minute, weekly for 30 |
+| Compatibility | Windows Server 2022 and 2025 | Every pull request and push to `main` |
 
-The nightly and weekly schedules start only once the workflow is on the default branch.
+The package tests need `CRUXDESK_PACKAGE`, `CRUXDESK_OLD_PACKAGE` and `CRUXDESK_PACKAGE_VERSION`; the workflow shows how to set them.
 Usability and acceptance testing need people and are not automated.
