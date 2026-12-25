@@ -66,7 +66,7 @@ public class ChatStories {
       var reply = d.Reply("take your time");
       Assert.Contains("Stopped", (string)reply["Note"]);
       Assert.InRange(((string)reply["Content"]).Length, 2, 1100);
-      Desk.Until(() => d.Shows("SendButton"), "Send is back");
+      Desk.Until(() => !d.Shows("StopButton"), "Send is back");
       d.Click("NewChat");
       d.Send("still there");
       d.Reply("still there");
@@ -87,8 +87,8 @@ public class ChatStories {
       Desk.Until(() => d.Status == "Answering", "answering", 60);
       d.Click("NewChat");
       d.Type("Input", "second question");
-      d.Id("Input").Focus();
-      d.Key(VirtualKeyShort.RETURN);
+      Desk.Until(() => d.Id("SendButton").Name == "Queue", "the Queue button");
+      d.Click("SendButton");
       Desk.Until(
         () => d.Screen(d.Id("Scroll")).Contains("Waiting for the earlier reply"),
         "the waiting note"
@@ -103,9 +103,9 @@ public class ChatStories {
     Desk.Story("actions", d => {
       d.Send("tell me something");
       d.Reply("tell me something");
-      Desk.Until(() => d.Shows("SendButton"), "done");
+      Desk.Until(() => !d.Shows("StopButton"), "done");
       d.Press("Regenerate");
-      Desk.Until(() => d.Requests().Count == 2 && d.Shows("SendButton"), "a second answer", 60);
+      Desk.Until(() => d.Requests().Count == 2 && !d.Shows("StopButton"), "a second answer", 60);
       Assert.Equal(2, d.Saved("tell me something")["Messages"].AsArray().Count);
       d.Press("Branch");
       Desk.Until(() => d.Chats().Count == 2, "a second chat");
@@ -119,7 +119,7 @@ public class ChatStories {
   public void Deleting_a_chat_asks_first() => Desk.Story("delete", d => {
       d.Send("delete me later");
       d.Reply("delete me later");
-      Desk.Until(() => d.Shows("SendButton"), "done");
+      Desk.Until(() => !d.Shows("StopButton"), "done");
       AutomationElement Cross() =>
         d.Id("ChatList").FindFirstDescendant(c => c.ByControlType(ControlType.Button));
       Desk.Invoke(Cross());
@@ -136,7 +136,7 @@ public class ChatStories {
       d.Send("please crash");
       Desk.Until(
         () =>
-          d.Shows("SendButton")
+          !d.Shows("StopButton")
           && d.Saved("please crash") != null
           && d.Status == "Model not loaded",
         "the crash is noticed",
@@ -161,14 +161,14 @@ public class ChatStories {
         "the engine's message",
         60
       );
-      Desk.Until(() => d.Shows("SendButton"), "Send is back");
+      Desk.Until(() => !d.Shows("StopButton"), "Send is back");
     });
 
   [Fact]
   public void Chats_and_settings_are_still_there_after_a_restart() => Desk.Story("restart", d => {
       d.Send("remember this");
       d.Reply("remember this");
-      Desk.Until(() => d.Shows("SendButton"), "done");
+      Desk.Until(() => !d.Shows("StopButton"), "done");
       d.Click("ThemeButton");
       d.Close();
       Assert.True((bool)d.Prefs()["Light"]);

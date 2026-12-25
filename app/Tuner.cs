@@ -149,7 +149,10 @@ public sealed class Tuner {
       if (family == Family.External) {
         await ExplainServer(start, cancel);
       }
-      var knobs = KnobsFor(family).Where(k => thorough || (!k.ThoroughOnly && !Untried(k.Keys)));
+      var knobs = KnobsFor(family)
+        .Where(k =>
+          thorough || (!k.ThoroughOnly && (family == Family.External || !Untried(k.Keys)))
+        );
       foreach (var knob in knobs) {
         foreach (string[] option in knob.Options) {
           cancel.ThrowIfCancellationRequested();

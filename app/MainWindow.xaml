@@ -56,7 +56,7 @@
                 <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="8">
                     <DockPanel>
                         <Button DockPanel.Dock="Right" x:Name="SendButton" Style="{StaticResource Primary}" Content="Send" MinWidth="72" VerticalAlignment="Bottom"/>
-                        <Button DockPanel.Dock="Right" x:Name="StopButton" Content="Stop (Esc)" MinWidth="74" VerticalAlignment="Bottom" Visibility="Collapsed"/>
+                        <Button DockPanel.Dock="Right" x:Name="StopButton" Content="Stop (Esc)" MinWidth="74" Margin="0,0,8,0" VerticalAlignment="Bottom" Visibility="Collapsed"/>
                         <Button DockPanel.Dock="Left" x:Name="AttachButton" Content="Add file" VerticalAlignment="Bottom" Margin="0,0,8,0"/>
                         <TextBox x:Name="Input" AcceptsReturn="False" TextWrapping="Wrap" MaxHeight="200" VerticalScrollBarVisibility="Auto" BorderThickness="0" Background="Transparent" AllowDrop="True" Margin="0,0,8,0"/>
                     </DockPanel>

@@ -201,6 +201,14 @@ public class OptimizeWindow : Window {
   }
 
   bool ConfirmTuning(bool thorough) {
+    if (Engines.Of(_values) == Family.External) {
+      return Ask(
+        "Start tuning? The server loads the model many times. Its settings "
+          + "have not "
+          + "been tried against a real LM Studio or Ollama yet, so check the "
+          + "results."
+      );
+    }
     string warning = thorough
       ? $"\n\nThorough also tries settings never run with a real model here: "
         + $"{string.Join(", ", Tuner.UntestedNames)}"

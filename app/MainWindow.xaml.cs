@@ -1940,7 +1940,7 @@ public partial class MainWindow : Window {
   }
 
   void SetBusy(bool b) {
-    SendButton.Visibility = b ? Visibility.Collapsed : Visibility.Visible;
+    SendButton.Content = b ? "Queue" : "Send";
     StopButton.Visibility = b ? Visibility.Visible : Visibility.Collapsed;
     UpdateStatus();
   }

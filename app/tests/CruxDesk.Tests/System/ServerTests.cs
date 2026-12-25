@@ -292,7 +292,7 @@ public class RunningServerTests : IDisposable {
   }
 
   [Fact]
-  public async Task A_quick_tune_of_a_server_only_measures_because_its_settings_are_untested() {
+  public async Task A_quick_tune_of_a_server_tries_its_batch_sizes() {
     using var server = new FakeServer(
       (p, b) =>
         p switch {
@@ -313,7 +313,10 @@ public class RunningServerTests : IDisposable {
       CancellationToken.None
     );
     Assert.Equal("", best["remoteBatch"]);
-    Assert.Equal("current settings", Assert.Single(Tuner.History(data)).Change);
+    Assert.Equal(
+      new[] { "current settings", "Batch size = 256", "Batch size = 512", "Batch size = 1024" },
+      Tuner.History(data).Select(t => t.Change)
+    );
   }
 
   void Use(FakeServer s, string model = "") {
