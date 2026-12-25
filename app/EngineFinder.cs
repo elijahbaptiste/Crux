@@ -168,7 +168,7 @@ public static class EngineFinder
     public static string NormalizeUrl(string text)
     {
         var t = (text ?? "").Trim().TrimEnd('/');
-        if (t == "") return null;
+        if (t == "" || t.EndsWith(':')) return null;
         if (!t.Contains("://")) t = "http://" + t;
         if (t.EndsWith("/v1")) t = t[..^3];
         return Uri.TryCreate(t, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" && u.Host != "" ? t : null;

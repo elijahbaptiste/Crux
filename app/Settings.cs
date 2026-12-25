@@ -421,7 +421,7 @@ public static class Settings
         foreach (var pair in v.GetValueOrDefault("extraEnv", "").Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
             int i = pair.IndexOf('=');
-            if (i > 0) env[pair[..i].Trim()] = pair[(i + 1)..].Trim();
+            if (i > 0 && pair[..i].Trim() != "") env[pair[..i].Trim()] = pair[(i + 1)..].Trim();
         }
         return (args, env);
     }
