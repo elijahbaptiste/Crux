@@ -7,6 +7,9 @@ using System.Text.Json.Nodes;
 namespace CruxDesk;
 
 public class Tools {
+  const string _denial =
+    "The user DENIED this action. Nothing was changed. Tell the user it "
+    + "was not done; do not say it was done.";
   readonly string _root;
   readonly string _audit;
   readonly Func<string, string, bool> _approve;
@@ -83,103 +86,16 @@ public class Tools {
       var a = JsonNode.Parse(string.IsNullOrWhiteSpace(arguments) ? "{}" : arguments);
       string Arg(string k) => a[k]?.ToString() ?? "";
       label = $"{name} {(name == "run_command" ? Arg("command") : Arg("path"))}".Trim();
-      const string Denial =
-        "The user DENIED this action. Nothing was changed. Tell the user it "
-        + "was not done; do not say it was done.";
-      string result;
-      if (name == "list_dir") {
-        result = string.Join(
-          "\n",
-          new DirectoryInfo(Safe(Arg("path")))
-            .EnumerateFileSystemInfos()
-            .Take(300)
-            .Select(e => e is DirectoryInfo ? e.Name + "/" : e.Name)
-        )
-          is { Length: > 0 } l
-          ? l
-          : "(empty)";
-      } else if (name == "read_file") {
-        string f = Safe(Arg("path"));
-        if (new FileInfo(f).Length > 5_000_000) {
-          throw new Exception("File is larger than 5 MB.");
-        }
-        int start = Math.Max(1, int.TryParse(Arg("start_line"), out int s) ? s : 1);
-        result = Cap(string.Join("\n", File.ReadLines(f).Skip(start - 1)));
-      } else if (name == "search_files") {
-        string needle = Arg("text");
-        if (needle == "") {
-          throw new Exception("text is required");
-        }
-        var hits = new List<string>();
-        foreach (string f in Directory.EnumerateFiles(Safe(Arg("path")), "*", _walk).Take(2000)) {
-          cancel.ThrowIfCancellationRequested();
-          if (hits.Count >= 40) {
-            break;
-          }
-          if (
-            !Docs.TextTypes.Contains(Path.GetExtension(f).ToLowerInvariant())
-            || new FileInfo(f).Length > 1_000_000
-          ) {
-            continue;
-          }
-          hits.AddRange(
-            File.ReadLines(f)
-              .Select((line, i) => (line, i))
-              .Where(x => x.line.Contains(needle, StringComparison.OrdinalIgnoreCase))
-              .Take(40 - hits.Count)
-              .Select(x => $"{f}:{x.i + 1}: {Cap(x.line.Trim(), 160)}")
-          );
-        }
-        result = hits.Count > 0 ? string.Join("\n", hits) : "No matches.";
-      } else if (name == "write_file") {
-        string f = Safe(Arg("path"));
-        string text = Arg("content");
-        bool exists = File.Exists(f);
-        bool ok = _approve(
-          $"Allow the AI to {(exists ? "overwrite" : "create")} this file?",
-          $"{f}\n"
-            + $"{(exists ? $"Replaces the current file ({new FileInfo(f).Length} bytes) with {text.Length} characters." : $"New file, {text.Length} characters.")}"
-            + $"\n\n{Cap(text, 3000)}"
-        );
-        Log(
-          new {
-            t = DateTime.UtcNow,
-            tool = name,
-            path = f,
-            allowed = ok,
-          }
-        );
-        if (!ok) {
-          return (Denial, label, true);
-        }
-        Safe(Arg("path"));
-        Directory.CreateDirectory(Path.GetDirectoryName(f));
-        File.WriteAllText(f, text);
-        result = $"Wrote {text.Length} characters to {f}";
-      } else if (name == "run_command") {
-        string command = Arg("command");
-        if (command.Trim() == "") {
-          throw new Exception("command is required");
-        }
-        bool ok = _approve(
-          "Allow the AI to run this command?",
-          $"PowerShell, in {_root}:\n\n{command}"
-            + $"\n\nA command can change anything your Windows account can."
-        );
-        Log(
-          new {
-            t = DateTime.UtcNow,
-            tool = name,
-            command,
-            allowed = ok,
-          }
-        );
-        if (!ok) {
-          return (Denial, label, true);
-        }
-        result = Cap(await Shell(command, cancel));
-      } else {
-        throw new Exception("Unknown tool: " + name);
+      string result = name switch {
+        "list_dir" => ListFolder(Arg("path")),
+        "read_file" => ReadFile(Arg("path"), Arg("start_line")),
+        "search_files" => SearchFiles(Arg("path"), Arg("text"), cancel),
+        "write_file" => WriteFile(Arg("path"), Arg("content")),
+        "run_command" => await RunCommand(Arg("command"), cancel),
+        _ => throw new Exception("Unknown tool: " + name),
+      };
+      if (result == null) {
+        return (_denial, label, true);
       }
       if (name is "list_dir" or "read_file" or "search_files") {
         Log(
@@ -204,6 +120,96 @@ public class Tools {
       );
       return ("Error: " + e.Message, label, false);
     }
+  }
+
+  string ListFolder(string path) {
+    var entries = new DirectoryInfo(Safe(path))
+      .EnumerateFileSystemInfos()
+      .Take(300)
+      .Select(e => e is DirectoryInfo ? e.Name + "/" : e.Name);
+    return string.Join("\n", entries) is { Length: > 0 } list ? list : "(empty)";
+  }
+
+  string ReadFile(string path, string startLine) {
+    string f = Safe(path);
+    if (new FileInfo(f).Length > 5_000_000) {
+      throw new Exception("File is larger than 5 MB.");
+    }
+    int start = Math.Max(1, int.TryParse(startLine, out int s) ? s : 1);
+    return Cap(string.Join("\n", File.ReadLines(f).Skip(start - 1)));
+  }
+
+  string SearchFiles(string path, string needle, CancellationToken cancel) {
+    if (needle == "") {
+      throw new Exception("text is required");
+    }
+    var hits = new List<string>();
+    foreach (string f in Directory.EnumerateFiles(Safe(path), "*", _walk).Take(2000)) {
+      cancel.ThrowIfCancellationRequested();
+      if (hits.Count >= 40) {
+        break;
+      }
+      if (
+        !Docs.TextTypes.Contains(Path.GetExtension(f).ToLowerInvariant())
+        || new FileInfo(f).Length > 1_000_000
+      ) {
+        continue;
+      }
+      hits.AddRange(
+        File.ReadLines(f)
+          .Select((line, i) => (line, i))
+          .Where(x => x.line.Contains(needle, StringComparison.OrdinalIgnoreCase))
+          .Take(40 - hits.Count)
+          .Select(x => $"{f}:{x.i + 1}: {Cap(x.line.Trim(), 160)}")
+      );
+    }
+    return hits.Count > 0 ? string.Join("\n", hits) : "No matches.";
+  }
+
+  string WriteFile(string path, string text) {
+    string f = Safe(path);
+    bool exists = File.Exists(f);
+    bool ok = _approve(
+      $"Allow the AI to {(exists ? "overwrite" : "create")} this file?",
+      $"{f}\n"
+        + $"{(exists ? $"Replaces the current file ({new FileInfo(f).Length} bytes) with {text.Length} characters." : $"New file, {text.Length} characters.")}"
+        + $"\n\n{Cap(text, 3000)}"
+    );
+    Log(
+      new {
+        t = DateTime.UtcNow,
+        tool = "write_file",
+        path = f,
+        allowed = ok,
+      }
+    );
+    if (!ok) {
+      return null;
+    }
+    Safe(path);
+    Directory.CreateDirectory(Path.GetDirectoryName(f));
+    File.WriteAllText(f, text);
+    return $"Wrote {text.Length} characters to {f}";
+  }
+
+  async Task<string> RunCommand(string command, CancellationToken cancel) {
+    if (command.Trim() == "") {
+      throw new Exception("command is required");
+    }
+    bool ok = _approve(
+      "Allow the AI to run this command?",
+      $"PowerShell, in {_root}:\n\n{command}"
+        + $"\n\nA command can change anything your Windows account can."
+    );
+    Log(
+      new {
+        t = DateTime.UtcNow,
+        tool = "run_command",
+        command,
+        allowed = ok,
+      }
+    );
+    return ok ? Cap(await Shell(command, cancel)) : null;
   }
 
   static string Cap(string s, int n = 8000) =>

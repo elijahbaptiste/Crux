@@ -153,6 +153,54 @@ public sealed class Engine {
     }
     Model = "";
     string exe = Path.Combine(engineDir, "llama-server.exe");
+    List<string> bad = FileProblems(engineDir, v, exe);
+    if (bad.Count > 0) {
+      return bad;
+    }
+    _port = int.Parse(v.GetValueOrDefault("port", "8177"));
+    _baseUrl = $"http://127.0.0.1:{_port}";
+    _auth = v.GetValueOrDefault("apiKey", "").Trim() is { Length: > 0 } key
+      ? new AuthenticationHeaderValue("Bearer", key)
+      : null;
+    var limits = Limits.From(v);
+    bad = PreflightProblems(v, bad, limits);
+    if (bad.Count > 0) {
+      return bad;
+    }
+    if (Family != Family.External) {
+      await Task.Run(() => Engines.Probe(exe));
+    }
+    (List<string> args, Dictionary<string, string> env, ProcessStartInfo info) = LaunchInfo(
+      engineDir,
+      v,
+      snapshotDir,
+      exe
+    );
+    Process proc = WatchedProcess(info);
+    try {
+      proc.Start();
+    } catch (Exception e) {
+      Cleanup();
+      return new() { "Could not start the engine: " + e.Message };
+    }
+    _process = proc;
+    if (!Job.Add(proc)) {
+      Stop();
+      return new() { "Could not tie the engine to this app, so it was not left running." };
+    }
+    try {
+      proc.PriorityClass = v.GetValueOrDefault("powerMode") switch {
+        "quiet" => ProcessPriorityClass.Idle,
+        "max" => ProcessPriorityClass.Normal,
+        _ => ProcessPriorityClass.BelowNormal,
+      };
+    } catch { }
+    BeginWatching(exe, limits, args, env, proc);
+
+    return await WaitUntilReady(proc, cancel);
+  }
+
+  List<string> FileProblems(string engineDir, Dictionary<string, string> v, string exe) {
     var bad = Settings.Validate(v);
     if (!File.Exists(exe)) {
       bad.Add(
@@ -172,15 +220,10 @@ public sealed class Engine {
           + $". Click Models in the sidebar to pick it again."
       );
     }
-    if (bad.Count > 0) {
-      return bad;
-    }
-    _port = int.Parse(v.GetValueOrDefault("port", "8177"));
-    _baseUrl = $"http://127.0.0.1:{_port}";
-    _auth = v.GetValueOrDefault("apiKey", "").Trim() is { Length: > 0 } key
-      ? new AuthenticationHeaderValue("Bearer", key)
-      : null;
-    var limits = Limits.From(v);
+    return bad;
+  }
+
+  List<string> PreflightProblems(Dictionary<string, string> v, List<string> bad, Limits limits) {
     bad = Safety.Preflight(Memory.Read(), limits, v, OtherEngines());
     if (LockHeldByOthers()) {
       bad.Add(
@@ -192,12 +235,15 @@ public sealed class Engine {
     ) {
       bad.Add($"Port {_port} is already in use. Change it in Settings.");
     }
-    if (bad.Count > 0) {
-      return bad;
-    }
-    if (Family != Family.External) {
-      await Task.Run(() => Engines.Probe(exe));
-    }
+    return bad;
+  }
+
+  (List<string> args, Dictionary<string, string> env, ProcessStartInfo info) LaunchInfo(
+    string engineDir,
+    Dictionary<string, string> v,
+    string snapshotDir,
+    string exe
+  ) {
     var (args, env) = Settings.Command(v, snapshotDir);
     if (Engines.Skipped.Count > 0 && Family == Family.LlamaCpp) {
       Log?.Invoke(
@@ -230,6 +276,10 @@ public sealed class Engine {
     foreach (var p in env) {
       info.Environment[p.Key] = p.Value;
     }
+    return (args, env, info);
+  }
+
+  Process WatchedProcess(ProcessStartInfo info) {
     var proc = new Process { StartInfo = info, EnableRaisingEvents = true };
     DataReceivedEventHandler read = (_, e) => {
       if (e.Data == null) {
@@ -259,24 +309,16 @@ public sealed class Engine {
         Cleanup();
       }
     };
-    try {
-      proc.Start();
-    } catch (Exception e) {
-      Cleanup();
-      return new() { "Could not start the engine: " + e.Message };
-    }
-    _process = proc;
-    if (!Job.Add(proc)) {
-      Stop();
-      return new() { "Could not tie the engine to this app, so it was not left running." };
-    }
-    try {
-      proc.PriorityClass = v.GetValueOrDefault("powerMode") switch {
-        "quiet" => ProcessPriorityClass.Idle,
-        "max" => ProcessPriorityClass.Normal,
-        _ => ProcessPriorityClass.BelowNormal,
-      };
-    } catch { }
+    return proc;
+  }
+
+  void BeginWatching(
+    string exe,
+    Limits limits,
+    List<string> args,
+    Dictionary<string, string> env,
+    Process proc
+  ) {
     proc.BeginErrorReadLine();
     proc.BeginOutputReadLine();
     _watchdog = new Watchdog(proc, limits, Memory.Read, why => {
@@ -286,7 +328,9 @@ public sealed class Engine {
     Misses = 0;
     Hits = Misses;
     Set(State.Loading);
+  }
 
+  async Task<List<string>> WaitUntilReady(Process proc, CancellationToken cancel) {
     var clock = Stopwatch.StartNew();
     while (clock.Elapsed.TotalMinutes < 10) {
       if (cancel.IsCancellationRequested) {

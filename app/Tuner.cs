@@ -136,6 +136,33 @@ public sealed class Tuner {
     bool thorough,
     CancellationToken cancel
   ) {
+    var search = new TuneSearch {
+      Unsafe = SkipInterruptedRun(),
+      Runs = thorough ? 3 : 2,
+      Thorough = thorough,
+      Best = new(start),
+    };
+    SetThreadExecutionState(0x80000001);
+    try {
+      await MeasureStart(search, cancel);
+      var family = Engines.Of(start);
+      if (family == Family.External) {
+        await ExplainServer(start, cancel);
+      }
+      var knobs = KnobsFor(family).Where(k => thorough || (!k.ThoroughOnly && !Untried(k.Keys)));
+      foreach (var knob in knobs) {
+        foreach (string[] option in knob.Options) {
+          cancel.ThrowIfCancellationRequested();
+          await TryOption(search, knob.Name, knob.Keys, option, cancel);
+        }
+      }
+    } finally {
+      await Finish(start, search.Best);
+    }
+    return search.Best;
+  }
+
+  List<string> SkipInterruptedRun() {
     var unsafeList = Store.Load<List<string>>(_unsafe);
     if (File.Exists(_running)) {
       string last = File.ReadAllText(_running);
@@ -147,137 +174,134 @@ public sealed class Tuner {
           + $"{last.Split('|')[^1]}"
       );
     }
-    int runs = thorough ? 3 : 2;
-    int failures = 0;
-    var best = new Dictionary<string, string>(start);
-    SetThreadExecutionState(0x80000001);
-    try {
-      _say("Measuring the current settings first.");
-      var (prompt, reply, reference, why) = await Measure(
-        best,
-        runs,
-        null,
-        double.MaxValue,
-        cancel
-      );
-      if (why != null) {
-        throw new Exception("The current settings could not be measured: " + why);
-      }
-      Record(best, "current settings", prompt, reply, "start");
-      double bestTime = Seconds(prompt, reply);
-      if (bestTime == double.MaxValue) {
-        throw new Exception("The engine reported no speed, so there is nothing to compare.");
-      }
-      var family = Engines.Of(start);
-      if (family == Family.External) {
-        await _engine.Start(_engineDir, start, Path.Combine(_data, "slots"), cancel);
-        if (_engine.ServerKind == Server.Generic) {
-          _say(
-            "This server cannot be reconfigured from outside, so only the speed is "
-              + "measured. Nothing is tuned."
-          );
-        } else if (_engine.ServerKind == Server.Ollama) {
-          _say(
-            "Ollama: each test request carries the options. Ollama only keeps them "
-              + "for requests that carry them, so use the result to write a Modelfile "
-              + "(PARAMETER lines) rather than expecting chats to change. Flash "
-              + "attention and KV cache type are set when Ollama starts; set "
-              + "OLLAMA_FLASH_ATTENTION and OLLAMA_KV_CACHE_TYPE yourself and rerun."
-          );
-        } else {
-          _say("LM Studio: the model is unloaded and loaded again with each setting.");
-        }
-      }
-      var knobs = (
-        family == Family.External
-          ? (
-            _engine.ServerKind switch {
-              Server.LmStudio => _lmStudioKnobs,
-              Server.Ollama => _ollamaKnobs,
-              _ => Array.Empty<(
-                string Name,
-                string[] Keys,
-                string[][] Options,
-                bool ThoroughOnly
-              )>(),
-            }
-          )
-          : _knobs
-      ).Where(k =>
-        k.Keys.All(key => Engines.Supports(Settings.All.First(s => s.Key == key), family))
-      );
-      foreach (var knob in knobs.Where(k => thorough || (!k.ThoroughOnly && !Untried(k.Keys)))) {
-        foreach (string[] option in knob.Options) {
-          cancel.ThrowIfCancellationRequested();
-          if (
-            knob
-              .Keys.Select((k, i) => best.GetValueOrDefault(k, "") == option[i])
-              .All(same => same)
-          ) {
-            continue;
-          }
-          var next = new Dictionary<string, string>(best);
-          for (int i = 0; i < knob.Keys.Length; i++) {
-            next[knob.Keys[i]] = option[i];
-          }
-          string change = $"{knob.Name} = {(option[0] == "" ? "default" : option[0])}";
-          if (Settings.Validate(next).Count > 0) {
-            continue;
-          }
-          string mark = $"{ModelName(next)}|{next["ctx"]}|{change}";
-          if (unsafeList.Contains(mark)) {
-            _say($"{change}: skipped, it did not finish last time.");
-            continue;
-          }
+    return unsafeList;
+  }
 
-          Directory.CreateDirectory(_data);
-          File.WriteAllText(_running, mark);
-          var trial = await Measure(next, runs, reference, bestTime * .97, cancel);
-          File.Delete(_running);
-          if (trial.Why != null) {
-            Record(next, change, 0, 0, "failed: " + trial.Why);
-            if (++failures == 3) {
-              throw new Exception(
-                "Three setups in a row failed, so tuning stopped. Last reason: " + trial.Why
-              );
-            }
-            continue;
-          }
-          failures = 0;
-          double time = Seconds(trial.Prompt, trial.Reply);
-          string outcome =
-            trial.Answers == null ? "not faster"
-            : Quality.Compare(trial.Answers, reference) is { Ok: false } q
-              ? "faster but less accurate: " + q.Summary
-            : "kept";
-          Record(next, change, trial.Prompt, trial.Reply, outcome);
-          if (outcome == "kept") {
-            best = next;
-            bestTime = time;
-          }
-        }
-      }
-    } finally {
-      if (
-        Engines.Of(start) == Family.External
-        && _engine.ServerKind == Server.LmStudio
-        && _engine.Status == Engine.State.Ready
-      ) {
-        try {
-          if (await _engine.ApplyRemote(best, CancellationToken.None) is { } err) {
-            _say("Could not load the best settings back: " + err);
-          } else {
-            _say("The model is loaded with the best settings.");
-          }
-        } catch { }
-      }
-      _engine.Stop();
-      if (File.Exists(_running)) {
-        File.Delete(_running);
-      }
-      SetThreadExecutionState(0x80000000);
+  async Task MeasureStart(TuneSearch search, CancellationToken cancel) {
+    _say("Measuring the current settings first.");
+    var (prompt, reply, reference, why) = await Measure(
+      search.Best,
+      search.Runs,
+      null,
+      double.MaxValue,
+      cancel
+    );
+    if (why != null) {
+      throw new Exception("The current settings could not be measured: " + why);
     }
-    return best;
+    Record(search.Best, "current settings", prompt, reply, "start");
+    search.Reference = reference;
+    search.BestTime = Seconds(prompt, reply);
+    if (search.BestTime == double.MaxValue) {
+      throw new Exception("The engine reported no speed, so there is nothing to compare.");
+    }
+  }
+
+  async Task ExplainServer(Dictionary<string, string> start, CancellationToken cancel) {
+    await _engine.Start(_engineDir, start, Path.Combine(_data, "slots"), cancel);
+    if (_engine.ServerKind == Server.Generic) {
+      _say(
+        "This server cannot be reconfigured from outside, so only the speed is "
+          + "measured. Nothing is tuned."
+      );
+    } else if (_engine.ServerKind == Server.Ollama) {
+      _say(
+        "Ollama: each test request carries the options. Ollama only keeps them "
+          + "for requests that carry them, so use the result to write a Modelfile "
+          + "(PARAMETER lines) rather than expecting chats to change. Flash "
+          + "attention and KV cache type are set when Ollama starts; set "
+          + "OLLAMA_FLASH_ATTENTION and OLLAMA_KV_CACHE_TYPE yourself and rerun."
+      );
+    } else {
+      _say("LM Studio: the model is unloaded and loaded again with each setting.");
+    }
+  }
+
+  IEnumerable<(string Name, string[] Keys, string[][] Options, bool ThoroughOnly)> KnobsFor(
+    Family family
+  ) {
+    var knobs = _knobs;
+    if (family == Family.External) {
+      knobs = _engine.ServerKind switch {
+        Server.LmStudio => _lmStudioKnobs,
+        Server.Ollama => _ollamaKnobs,
+        _ => Array.Empty<(string Name, string[] Keys, string[][] Options, bool ThoroughOnly)>(),
+      };
+    }
+    return knobs.Where(k =>
+      k.Keys.All(key => Engines.Supports(Settings.All.First(s => s.Key == key), family))
+    );
+  }
+
+  async Task TryOption(
+    TuneSearch search,
+    string knob,
+    string[] keys,
+    string[] option,
+    CancellationToken cancel
+  ) {
+    if (keys.Select((k, i) => search.Best.GetValueOrDefault(k, "") == option[i]).All(x => x)) {
+      return;
+    }
+    var next = new Dictionary<string, string>(search.Best);
+    for (int i = 0; i < keys.Length; i++) {
+      next[keys[i]] = option[i];
+    }
+    string change = $"{knob} = {(option[0] == "" ? "default" : option[0])}";
+    if (Settings.Validate(next).Count > 0) {
+      return;
+    }
+    string mark = $"{ModelName(next)}|{next["ctx"]}|{change}";
+    if (search.Unsafe.Contains(mark)) {
+      _say($"{change}: skipped, it did not finish last time.");
+      return;
+    }
+
+    Directory.CreateDirectory(_data);
+    File.WriteAllText(_running, mark);
+    var trial = await Measure(next, search.Runs, search.Reference, search.BestTime * .97, cancel);
+    File.Delete(_running);
+    if (trial.Why != null) {
+      Record(next, change, 0, 0, "failed: " + trial.Why);
+      if (++search.Failures == 3) {
+        throw new Exception(
+          "Three setups in a row failed, so tuning stopped. Last reason: " + trial.Why
+        );
+      }
+      return;
+    }
+    search.Failures = 0;
+    string outcome =
+      trial.Answers == null ? "not faster"
+      : Quality.Compare(trial.Answers, search.Reference) is { Ok: false } q
+        ? "faster but less accurate: " + q.Summary
+      : "kept";
+    Record(next, change, trial.Prompt, trial.Reply, outcome);
+    if (outcome == "kept") {
+      search.Best = next;
+      search.BestTime = Seconds(trial.Prompt, trial.Reply);
+    }
+  }
+
+  async Task Finish(Dictionary<string, string> start, Dictionary<string, string> best) {
+    if (
+      Engines.Of(start) == Family.External
+      && _engine.ServerKind == Server.LmStudio
+      && _engine.Status == Engine.State.Ready
+    ) {
+      try {
+        if (await _engine.ApplyRemote(best, CancellationToken.None) is { } err) {
+          _say("Could not load the best settings back: " + err);
+        } else {
+          _say("The model is loaded with the best settings.");
+        }
+      } catch { }
+    }
+    _engine.Stop();
+    if (File.Exists(_running)) {
+      File.Delete(_running);
+    }
+    SetThreadExecutionState(0x80000000);
   }
 
   static JsonObject OllamaOptions(Dictionary<string, string> v) {

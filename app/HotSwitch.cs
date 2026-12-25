@@ -42,10 +42,8 @@ public static class HotSwitch {
     bool engineSupports,
     Limits limits
   ) {
-    var off = new HotPlan(false, current, new(), new());
-    string C(string k) => current.GetValueOrDefault(k, "").Trim();
-    if (C("hsOn") != "true" || Engines.Of(current) != Family.Crux) {
-      return off;
+    if (Value(current, "hsOn") != "true" || Engines.Of(current) != Family.Crux) {
+      return new HotPlan(false, current, new(), new());
     }
     var problems = new List<string>();
     if (!engineSupports) {
@@ -57,19 +55,51 @@ public static class HotSwitch {
             + "off, or use a newer engine."
       );
     }
+    var (pre, dec) = PickProfiles(current, find, problems);
+    double margin = Margin(current, problems);
+    if (problems.Count > 0) {
+      return new(true, current, new(), problems);
+    }
+    var merged = Merge(current, dec);
+    var ignored = IgnoredSettings(pre, merged);
+    problems.AddRange(PreloadProblems(pre, merged));
+    if (problems.Count > 0) {
+      return new(true, current, new(), problems);
+    }
+    AddPhaseOptions(merged, current, pre, limits, margin);
+    return new(true, merged, ignored, new());
+  }
+
+  static string Value(Dictionary<string, string> current, string key) {
+    return current.GetValueOrDefault(key, "").Trim();
+  }
+
+  static string PreloadValue(Dictionary<string, string> pre, string key) {
+    return pre.GetValueOrDefault(key, Settings.All.First(s => s.Key == key).Default).Trim();
+  }
+
+  static (Dictionary<string, string> Preload, Dictionary<string, string> Decode) PickProfiles(
+    Dictionary<string, string> current,
+    Func<string, Dictionary<string, string>> find,
+    List<string> problems
+  ) {
     Dictionary<string, string> pre = null;
     Dictionary<string, string> dec = current;
-    if (C("hsPreload") == "") {
+    if (Value(current, "hsPreload") == "") {
       problems.Add("Hot switch is on: pick a Preload profile.");
-    } else if ((pre = find(C("hsPreload"))) == null) {
+    } else if ((pre = find(Value(current, "hsPreload"))) == null) {
       problems.Add(
-        $"The Preload profile \"{C("hsPreload")}" + $"\" no longer exists. Pick another."
+        $"The Preload profile \"{Value(current, "hsPreload")}"
+          + $"\" no longer exists. Pick another."
       );
     }
-    if (C("hsDecode") != "") {
-      dec = find(C("hsDecode"));
+    if (Value(current, "hsDecode") != "") {
+      dec = find(Value(current, "hsDecode"));
       if (dec == null) {
-        problems.Add($"The Decode profile \"{C("hsDecode")}\" no longer exists. Pick another.");
+        problems.Add(
+          $"The Decode profile \"{Value(current, "hsDecode")}"
+            + $"\" no longer exists. Pick another."
+        );
       }
     }
     if (dec != null && dec.GetValueOrDefault("parallel", "1").Trim() is not ("" or "0" or "1")) {
@@ -77,7 +107,7 @@ public static class HotSwitch {
     }
     if (
       !double.TryParse(
-        C("hsMargin"),
+        Value(current, "hsMargin"),
         System.Globalization.CultureInfo.InvariantCulture,
         out double margin
       )
@@ -87,9 +117,29 @@ public static class HotSwitch {
         $"The memory kept free while lending must be at least {MinMarginMiB:0}" + $" MiB."
       );
     }
-    if (problems.Count > 0) {
-      return new(true, current, new(), problems);
+    return (pre, dec);
+  }
+
+  static double Margin(Dictionary<string, string> current, List<string> problems) {
+    if (
+      !double.TryParse(
+        Value(current, "hsMargin"),
+        System.Globalization.CultureInfo.InvariantCulture,
+        out double margin
+      )
+      || margin < MinMarginMiB
+    ) {
+      problems.Add(
+        $"The memory kept free while lending must be at least {MinMarginMiB:0}" + $" MiB."
+      );
     }
+    return margin;
+  }
+
+  static Dictionary<string, string> Merge(
+    Dictionary<string, string> current,
+    Dictionary<string, string> dec
+  ) {
     var merged = Settings.Defaults();
     foreach (var p in dec) {
       if (merged.ContainsKey(p.Key) && p.Value != null) {
@@ -99,6 +149,13 @@ public static class HotSwitch {
     foreach (var s in Settings.All.Where(Own)) {
       merged[s.Key] = current.GetValueOrDefault(s.Key, s.Default);
     }
+    return merged;
+  }
+
+  static List<string> IgnoredSettings(
+    Dictionary<string, string> pre,
+    Dictionary<string, string> merged
+  ) {
     var ignored = new List<string>();
     foreach (
       var s in Settings.All.Where(s =>
@@ -118,42 +175,57 @@ public static class HotSwitch {
         );
       }
     }
-    string P(string k) =>
-      pre.GetValueOrDefault(k, Settings.All.First(s => s.Key == k).Default).Trim();
+    return ignored;
+  }
+
+  static List<string> PreloadProblems(
+    Dictionary<string, string> pre,
+    Dictionary<string, string> merged
+  ) {
     var check = new Dictionary<string, string>(merged);
     foreach (string k in _phaseKeys) {
       check[k] = pre.GetValueOrDefault(k, Settings.All.First(s => s.Key == k).Default);
     }
-    problems.AddRange(
-      Settings
-        .Validate(check)
-        .Except(Settings.Validate(merged))
-        .Select(m => "Preload profile: " + m)
-    );
-    if (long.TryParse(P("ubatch"), out long ub) && (ub < 1 || ub > 16384)) {
+    var problems = Settings
+      .Validate(check)
+      .Except(Settings.Validate(merged))
+      .Select(m => "Preload profile: " + m)
+      .ToList();
+    if (long.TryParse(PreloadValue(pre, "ubatch"), out long ub) && (ub < 1 || ub > 16384)) {
       problems.Add("Preload profile: the physical batch size must be 1 to 16384.");
     }
     if (
-      long.TryParse(P("threads"), out long th) && (th < 1 || th > 256)
-      || long.TryParse(P("threadsBatch"), out long tb) && (tb < 1 || tb > 256)
+      long.TryParse(PreloadValue(pre, "threads"), out long th) && (th < 1 || th > 256)
+      || long.TryParse(PreloadValue(pre, "threadsBatch"), out long tb) && (tb < 1 || tb > 256)
     ) {
       problems.Add("Preload profile: CPU threads must be 1 to 256.");
     }
-    if (problems.Count > 0) {
-      return new(true, current, new(), problems);
-    }
+    return problems;
+  }
+
+  static void AddPhaseOptions(
+    Dictionary<string, string> merged,
+    Dictionary<string, string> current,
+    Dictionary<string, string> pre,
+    Limits limits,
+    double margin
+  ) {
     merged["hs.active"] = "true";
-    merged["hs.prefillUbatch"] = P("ubatch");
-    merged["hs.prefillThreads"] = P("threadsBatch") != "" ? P("threadsBatch") : P("threads");
-    merged["hs.lend"] = P("noHotSwitch") == "true" ? "off" : "on";
-    merged["hs.prefillFa"] = P("faTune");
+    merged["hs.prefillUbatch"] = PreloadValue(pre, "ubatch");
+    merged["hs.prefillThreads"] =
+      PreloadValue(pre, "threadsBatch") != ""
+        ? PreloadValue(pre, "threadsBatch")
+        : PreloadValue(pre, "threads");
+    merged["hs.lend"] = PreloadValue(pre, "noHotSwitch") == "true" ? "off" : "on";
+    merged["hs.prefillFa"] = PreloadValue(pre, "faTune");
     merged["hs.decodeFa"] = merged.GetValueOrDefault("faTune", "").Trim();
     merged["hs.margin"] = "" + (long)Math.Ceiling(margin);
-    merged["hs.refill"] = C("hsRefill") is "tail" or "profile" ? C("hsRefill") : "none";
-    merged["hs.tail"] = C("hsRefillTail");
+    merged["hs.refill"] = Value(current, "hsRefill") is "tail" or "profile"
+      ? Value(current, "hsRefill")
+      : "none";
+    merged["hs.tail"] = Value(current, "hsRefillTail");
     merged["hs.budget"] =
       limits.MaxVram < 1e6 ? "" + (long)Math.Floor(limits.MaxVram * 1024) : "";
-    return new(true, merged, ignored, new());
   }
 
   public static IEnumerable<string> Validate(Dictionary<string, string> v) {
