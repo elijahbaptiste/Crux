@@ -11,6 +11,16 @@ Crux is a project for running AI models on your own PC. It has two parts, each i
 
 **This is early work.** CruxDesk has not yet been tested with a real model, and no release has been published.
 
+## What CruxDesk looks like
+
+![The CruxDesk window with a new, empty chat](app/images/chat.png)
+
+| Settings | Auto-tuner |
+|---|---|
+| ![The settings panel open beside the chat](app/images/settings.png) | ![The auto-tuner window before a run](app/images/optimize.png) |
+
+These are captures from the automated Windows test run, taken before any model is loaded.
+
 ## CruxDesk, the app
 
 Chat with a model, download models, tune how they run and watch your PC's memory while they do. It works with the CruxVK engine, another llama.cpp build, or a server you already run such as Ollama or LM Studio.
