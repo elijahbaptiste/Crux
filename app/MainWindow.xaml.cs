@@ -610,10 +610,7 @@ public partial class MainWindow : Window {
       if (name.StartsWith("drawer")) {
         root = await OpenDrawerGroup(NumberIn(name));
       }
-      _stats["ram"].Text = "–";
-      _stats["vram"].Text = "–";
-      root.UpdateLayout();
-      SavePicture(root, path);
+      await SaveSettledPicture(root, path);
       Close();
     };
   }
@@ -700,6 +697,22 @@ public partial class MainWindow : Window {
     SettingsTabs.SelectedItem = _tabItems[TabOf(Settings.Groups[int.Parse(number)])];
     await Task.Delay(800);
     return _tabPanels[TabOf(Settings.Groups[int.Parse(number)])];
+  }
+
+  async Task SaveSettledPicture(FrameworkElement root, string path) {
+    byte[] before = Array.Empty<byte>();
+    for (int attempt = 0; attempt < 20; attempt++) {
+      _stats["ram"].Text = "–";
+      _stats["vram"].Text = "–";
+      root.UpdateLayout();
+      SavePicture(root, path);
+      byte[] now = File.ReadAllBytes(path);
+      if (now.SequenceEqual(before)) {
+        return;
+      }
+      before = now;
+      await Task.Delay(500);
+    }
   }
 
   static void SavePicture(FrameworkElement root, string path) {
