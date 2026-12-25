@@ -9,7 +9,7 @@ if (Test-Path "$PSScriptRoot\engine-timeline") { Copy-Item "$PSScriptRoot\engine
 Copy-Item "$PSScriptRoot\engine" $app -Recurse
 Copy-Item "$PSScriptRoot\install.ps1" $app
 # the guide and the license texts travel with the program
-Copy-Item "$PSScriptRoot\README.md", "$PSScriptRoot\SETUP.md", "$PSScriptRoot\DEVELOPING.md", "$PSScriptRoot\RELEASE-NOTES.md", "$PSScriptRoot\THIRD-PARTY-NOTICES.txt" $app
+Copy-Item "$PSScriptRoot\README.md", "$PSScriptRoot\SETUP.md", "$PSScriptRoot\DEVELOPING.md", "$PSScriptRoot\RELEASE-NOTES.md", "$PSScriptRoot\THIRD-PARTY-NOTICES.txt", "$PSScriptRoot\..\LICENSE" $app
 # Microsoft's C++ runtime, so the engine starts on a PC that never had it installed
 $found = Get-ChildItem "$env:ProgramFiles\Microsoft Visual Studio\2022\*\VC\Redist\MSVC\*\x64\Microsoft.VC*\*.dll"
 $runtime = foreach ($name in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'vcomp140.dll') { $found | Where-Object Name -eq $name | Sort-Object FullName | Select-Object -Last 1 }

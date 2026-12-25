@@ -20,6 +20,10 @@ The first release of CruxDesk, a Windows app for running AI models on your own P
 - The app is not code-signed, so Windows may warn you when you first open it.
 - The source code of the CruxVK engine is not published yet.
 
+## License
+
+MIT + No Capture License (MITNC-1.1). It gives MIT-style rights to everyone except Excluded Parties: AI companies (and those acting for them) whose conduct meets the license's tests, such as restricting research with their public models or offering frontier models only to selected partners. It names no company. The code is source-available, not open source. Included third-party software keeps its own licenses, listed in `THIRD-PARTY-NOTICES.txt`.
+
 ## Install
 
 Download `CruxDesk.zip` below and follow [the setup guide](https://github.com/elijahbaptiste/cruxvk/blob/main/app/SETUP.md). .NET is included.

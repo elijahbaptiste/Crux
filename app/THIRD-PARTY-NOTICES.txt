@@ -1,5 +1,6 @@
 CruxDesk includes software made by others. Their notices and license terms follow.
 Model files are not included; each model has its own license.
+The MITNC-1.1 license in the LICENSE file does not apply to the software listed here.
 
 
 llama.cpp and ggml (the base of the CruxVK engine)

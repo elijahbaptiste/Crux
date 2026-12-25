@@ -47,4 +47,8 @@ Models can give wrong answers. Check anything important.
 
 Report problems at <https://github.com/elijahbaptiste/cruxvk/issues>. Include your graphics card, the model, and what the **Engine log** button shows. Remove anything private first.
 
-To build from source or read how it works, see [DEVELOPING.md](DEVELOPING.md). Licenses for the included software are in `THIRD-PARTY-NOTICES.txt`.
+To build from source or read how it works, see [DEVELOPING.md](DEVELOPING.md).
+
+## License
+
+CruxDesk and CruxVK's own code are under the MIT + No Capture License (MITNC-1.1). It gives MIT-style rights to everyone except Excluded Parties: AI companies (and those acting for them) whose conduct meets the license's tests, such as restricting research with their public models or offering frontier models only to selected partners. It names no company. The code is source-available, not open source. See the `LICENSE` file for the exact terms. Software from others keeps its own licenses, listed in `THIRD-PARTY-NOTICES.txt`.

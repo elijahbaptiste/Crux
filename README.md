@@ -77,3 +77,6 @@ Contribute
 Running local models on a Vega 56 or another older AMD card? Hardware reports are welcome. Include your GPU and VRAM, OS and driver, engine commit, model and quantization, actual context and output lengths, and the exact command. For a failure, include the first failing workload and the relevant log excerpt.
 Credits
 CruxVK builds on llama.cpp and its Vulkan backend. The fixed inference workloads come from LocalScore.
+
+License
+CruxVK's own code is under the [MIT + No Capture License (MITNC-1.1)](LICENSE). It gives MIT-style rights to everyone except Excluded Parties: AI companies (and those acting for them) whose conduct meets the license's tests, such as restricting research with their public models or offering frontier models only to selected partners. It names no company. The code is source-available, not open source. llama.cpp and other third-party parts keep their own licenses.

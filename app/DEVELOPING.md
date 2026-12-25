@@ -91,7 +91,7 @@ No release has been published yet.
 | `engine\`, and `engine-timeline\` if present | The Vulkan runtime (comes with the graphics driver) |
 | Microsoft C++ runtime DLLs | `pdftotext` |
 | `install.ps1` (Start menu shortcut) | |
-| Setup guide, README, release notes, `THIRD-PARTY-NOTICES.txt` | |
+| Setup guide, README, release notes, `LICENSE`, `THIRD-PARTY-NOTICES.txt` | |
 
 To release version 0.2.0, run `.\release.ps1 0.2.0` and follow its link. It uses the tag `cruxdesk-v0.2.0` with `CruxDesk.zip` attached. Published copies update themselves from these releases; a source build only says a new version is out.
 
