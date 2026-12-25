@@ -118,3 +118,15 @@ Remove-Item Env:CRUXDESK_DATA
 ```
 
 To check that the engine closes with the app, run the exe with `--selftest-orphan <FakeEngine folder>` and confirm no `llama-server` process is left.
+
+## Tests
+
+GitHub runs all of these on Windows for every push to `cruxdesk-release` and every pull request that changes `app/` (workflow `CruxDesk checks`). Any failure fails the run. None of them needs a graphics card, a model or a real engine: `tests\FakeEngine` and imitation servers stand in.
+
+| What | Run it | Covers |
+|---|---|---|
+| Regression tests | `dotnet test tests\CruxDesk.Tests -c Release --filter Category=Regression` | Settings, command lines, profiles, safety limits, engine choice, hot switch, files. |
+| System tests | `dotnet test tests\CruxDesk.Tests -c Release --filter Category=System` | Loading, streaming and stopping the engine, running servers, tools, downloads, updates, every screen drawn. |
+| User tests | `dotnet test tests\CruxDesk.UserTests -c Release` | Stories driven through the app's window. Close CruxDesk first and leave the mouse and keyboard alone. |
+
+`tests\CruxDesk.Tests\Golden` holds the expected default settings and built-in command lines. When you change one on purpose, set `CRUXDESK_WRITE_GOLDEN` to that folder, run the regression tests once, and commit the difference.
