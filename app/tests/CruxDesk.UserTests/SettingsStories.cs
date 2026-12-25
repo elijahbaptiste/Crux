@@ -117,7 +117,7 @@ public class SettingsStories {
       d => {
         d.Send("hello server");
         Assert.Equal("from the server", (string)d.Reply("hello server")["Content"]);
-        Assert.Equal(0, System.Diagnostics.Process.GetProcessesByName("llama-server").Length);
+        Assert.Empty(System.Diagnostics.Process.GetProcessesByName("llama-server"));
         d.Click("OpenApi");
         Assert.Contains(server.Url, d.Screen(d.Dialog("API access")));
       },

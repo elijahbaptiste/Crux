@@ -172,7 +172,7 @@ public class ChatStories {
       d.Click("ThemeButton");
       d.Close();
       Assert.True((bool)d.Prefs()["Light"]);
-      Assert.Equal(0, System.Diagnostics.Process.GetProcessesByName("llama-server").Length);
+      Assert.Empty(System.Diagnostics.Process.GetProcessesByName("llama-server"));
       d.Start();
       Desk.Until(
         () => d.Screen(d.Id("Scroll")).Contains("remember this"),

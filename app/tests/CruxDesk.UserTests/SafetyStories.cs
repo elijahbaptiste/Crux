@@ -67,7 +67,7 @@ public class SafetyStories {
       d => {
         d.Send("hello");
         Desk.Until(() => d.Warning.Contains("not loaded"), "the explanation");
-        Assert.Equal(0, System.Diagnostics.Process.GetProcessesByName("llama-server").Length);
+        Assert.Empty(System.Diagnostics.Process.GetProcessesByName("llama-server"));
         Assert.Equal("hello", d.Text("Input"));
       },
       d => d.Settings["autoLoad"] = "false"
