@@ -14,6 +14,8 @@ CruxDesk has not yet been run with a real model and this engine build. Its check
 - **Safety:** RAM and video memory are checked before loading, and a watchdog stops the engine if memory runs low. The limits scale from your RAM and graphics card unless you set them.
 - **Performance:** writing speed, memory use and pauses for each reply.
 - **Optimize:**
+  - Community: settings others measured on the same graphics card, read from `community/` in this repository.
+  - Benchmark: three timed runs and the answer check, as a card image and a shareable file.
   - Auto-tuner: tries settings one at a time and saves a faster set that still answers correctly.
   - Hardware: which of your models fit this PC.
   - Quality guard: compares answers with a reference you saved.

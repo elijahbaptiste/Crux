@@ -8,7 +8,7 @@ using System.Windows.Threading;
 
 namespace CruxDesk;
 
-public class OptimizeWindow : Window {
+public partial class OptimizeWindow : Window {
   const string _gguf = "GGUF model|*.gguf";
   const string _matrix = "Importance matrix|*.gguf;*.dat|All files|*.*";
 
@@ -47,6 +47,8 @@ public class OptimizeWindow : Window {
     AddExpertsTab();
     AddQuantizeTab();
     AddTimelineTab();
+    AddCommunityTab();
+    AddBenchmarkTab();
     GreyOutUnavailableTabs();
     var root = new Grid();
     root.SetResourceReference(Panel.BackgroundProperty, "Bg");

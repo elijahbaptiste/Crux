@@ -1,0 +1,33 @@
+{
+  "cruxdeskProfile": 1,
+  "name": "RX Vega 56, 34 expert layers on the processor",
+  "values": {
+    "ncmoe": "34",
+    "ubatch": "1024",
+    "threads": "8",
+    "threadsBatch": "12",
+    "rmKq": "2",
+    "moeCache": "0",
+    "specType": "none"
+  },
+  "measured": {
+    "method": "recorded engine test",
+    "date": "2026-12-17",
+    "engineKind": "cruxvk",
+    "engineVersion": "4cf7396",
+    "gpu": "Radeon RX Vega",
+    "vramGiB": 8,
+    "cpu": "AMD Ryzen 7 2700",
+    "cores": 8,
+    "model": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf",
+    "modelBytes": 24218940928,
+    "runs": 1,
+    "promptTokens": 8192,
+    "replyTokens": 256,
+    "promptPerSecond": 173.9,
+    "replyPerSecond": 10.72,
+    "checksPassed": 1,
+    "checksTotal": 1,
+    "source": "CruxVK Benchmark Record, December 2026. Retrieval check on an 8K prompt."
+  }
+}

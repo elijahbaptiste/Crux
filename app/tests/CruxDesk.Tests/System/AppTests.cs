@@ -18,6 +18,8 @@ public class ProgramTests : IDisposable {
       "optimize-1",
       "optimize-2",
       "optimize-3",
+      "optimize-6",
+      "optimize-7",
       "performance",
       "api",
       "log",
