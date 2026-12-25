@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -2366,7 +2367,7 @@ public partial class MainWindow : Window {
       FontFamily = new FontFamily("Cascadia Mono, Consolas"),
       Margin = new Thickness(12),
     };
-    new Window {
+    var window = new Window {
       Title = title,
       FontFamily = FontFamily,
       FontSize = 14,
@@ -2375,6 +2376,8 @@ public partial class MainWindow : Window {
       Height = 460,
       Content = box,
       WindowStartupLocation = WindowStartupLocation.CenterOwner,
-    }.Show();
+    };
+    AutomationProperties.SetName(window, title);
+    window.Show();
   }
 }
