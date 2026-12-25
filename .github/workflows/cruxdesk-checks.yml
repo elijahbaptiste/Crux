@@ -46,6 +46,7 @@ jobs:
       # Needs a desktop session. If the hosted runner cannot show the window, this step reports it and the run is marked, but the
       # self-test above is still the gate. Remove continue-on-error once a first run shows the UI test works here.
       - name: UI test
+        if: success() || failure()
         continue-on-error: true
         run: |
           $env:CRUXDESK_DATA = Join-Path $env:RUNNER_TEMP 'cruxdesk-uitest'

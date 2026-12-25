@@ -38,7 +38,7 @@ static class SelfTest
             rv["logitBias"] = "12=5";
             Check(Settings.Validate(rv).Any(p => p.StartsWith("Token bias")), "an unreadable token bias is refused");
 
-            foreach (var (key, value) in new[] { ("ctx", ""), ("ctx", "0"), ("cacheRam", ""), ("ncmoe", ""), ("extraArgs", "-c 200000") })
+            foreach (var (key, value) in new[] { ("ctx", ""), ("ctx", "0"), ("cacheRam", ""), ("batch", ""), ("extraArgs", "-c 200000") })
             {
                 var unsafeSet = Settings.Defaults(); unsafeSet[key] = value;
                 Check(Settings.Validate(unsafeSet).Count > 0, $"refused: {key} = \"{value}\"");
@@ -109,9 +109,11 @@ static class SelfTest
                 Directory.Delete(folderFor, true);
             }
 
-            var quiet = Settings.Defaults(); quiet["powerMode"] = "quiet";
+            var quiet = Settings.Defaults(); quiet["powerMode"] = "quiet"; quiet["threads"] = "8"; quiet["threadsBatch"] = "12";
             var slow = " " + string.Join(" ", Settings.Command(quiet, "s").Args) + " ";
             Check(slow.Contains(" -t 4 ") && slow.Contains(" -tb 6 "), "quiet mode halves the CPU threads");
+            var auto_ = Settings.Defaults(); auto_["powerMode"] = "quiet";
+            Check((" " + string.Join(" ", Settings.Command(auto_, "s").Args) + " ").Contains($" -t {Math.Max(1, Environment.ProcessorCount / 4)} "), "quiet mode still limits threads when they are left to the engine");
             var meter = new Meter(); meter.Begin(0);
             foreach (var at in new[] { 3.0, 3.1, 4.5, 4.6 }) meter.Piece(at);
             meter.End(5, 3, 9);
@@ -316,7 +318,7 @@ static class SelfTest
         var tooLittle = false; try { Quantizer.ChatText(new[] { new Chat() }); } catch { tooLittle = true; }
         check(tooLittle, "a matrix is not built from a handful of words");
         var exe = Quantizer.Tool("llama-quantize");
-        if (!File.Exists(exe)) { check(false, "llama-quantize.exe is in the engine folder"); return; }
+        if (!File.Exists(exe)) { check(Ci, Ci ? "skipped: llama-quantize is not on a CI machine" : "llama-quantize.exe is in the engine folder"); return; }
         var work = Directory.CreateTempSubdirectory().FullName;
         var source = Path.Combine(work, "tiny-f16.gguf"); var target = Path.Combine(work, "tiny-q4.gguf");
         TinyModel(source);

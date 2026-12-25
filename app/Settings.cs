@@ -47,7 +47,7 @@ public static class Settings
         new("overrideTensor", "Model and memory", "Tensor placement override", Kind.Text, "", "pattern=buffer pairs, for example per_layer_token_embd=CPU. Empty for none.", Proven, "-ot"),
         new("loadMode", "Model and memory", "Load mode", Kind.Choice, "none", "none avoided the worst RAM dips while loading. mlock locks the model in RAM.", Proven, "-lm", Choices: new[] { "", "auto", "none", "mmap", "mlock", "mmap+mlock", "dio" }),
         new("fit", "Model and memory", "Auto-fit to GPU memory", Kind.Choice, "on", "Lets the engine lower the context or move layers to the CPU when the model would not fit in graphics memory. Only options you left empty are changed.", Proven, "--fit", Choices: new[] { "off", "on" }),
-        new("cacheRam", "Model and memory", "Prompt cache in RAM (MiB)", Kind.Int, "", "RAM the engine may use to keep recent prompts. Empty uses the engine default (8192 MiB). 0 turns it off, which saves memory on small PCs.", Proven, "--cache-ram"),
+        new("cacheRam", "Model and memory", "Prompt cache in RAM (MiB)", Kind.Int, "1024", "RAM the engine may use to keep recent prompts. 0 turns it off. It cannot be left empty, because the engine's own default (8192 MiB) is too much for many PCs.", Proven, "--cache-ram"),
         new("ctk", "Model and memory", "KV cache type (K)", Kind.Choice, "q8_0", "Smaller types save GPU memory.", Proven, "-ctk", Choices: KvTypes),
         new("ctv", "Model and memory", "KV cache type (V)", Kind.Choice, "q8_0", "Same choice as K, for the other half of the model's memory of the chat.", Proven, "-ctv", Choices: KvTypes),
         new("flashAttn", "Model and memory", "Flash attention", Kind.Choice, "on", "A faster attention method that uses less memory.", Proven, "-fa", Choices: new[] { "on", "off", "auto" }),
@@ -341,7 +341,7 @@ public static class Settings
         var bad = new List<string>();
         var family = Engines.Of(v);
         bad.AddRange(HotSwitch.Validate(v));
-        foreach (var key in family == Family.External ? new[] { "ctx", "serverUrl" } : new[] { "ctx", "batch", "ubatch", "port" })
+        foreach (var key in family == Family.External ? new[] { "ctx", "serverUrl" } : new[] { "ctx", "batch", "ubatch", "cacheRam", "port" })
             if (v.GetValueOrDefault(key, "").Trim() == "") bad.Add($"{All.First(s => s.Key == key).Label}: cannot be empty." + (key == "ctx" ? " The engine's own default would load the model's full native context." : ""));
         if (family == Family.External && v.GetValueOrDefault("serverUrl", "").Trim() != "" && !Uri.TryCreate(Engines.ServerUrl(v), UriKind.Absolute, out var url)) bad.Add("Server address: write it like http://127.0.0.1:11434.");
         if (long.TryParse(v.GetValueOrDefault("ctx"), out var ctx) && ctx < 512) bad.Add("Context size must be at least 512 (0 would load the model's full native context).");
@@ -400,8 +400,12 @@ public static class Settings
         }
         if (v.GetValueOrDefault("parallel", "1") is not ("" or "0" or "1")) args.Add("--kv-unified");
         if (v.GetValueOrDefault("powerMode") == "quiet")
+        {
             foreach (var flag in new[] { "-t", "-tb" })
                 if (args.IndexOf(flag) is var at and >= 0 && int.TryParse(args[at + 1], out var n)) args[at + 1] = "" + Math.Max(1, n / 2);
+            // Threads left to the engine: it would use every physical core, so ask for about half of them (a quarter of the logical ones).
+            if (!args.Contains("-t")) args.AddRange(new[] { "-t", "" + Math.Max(1, Environment.ProcessorCount / 4) });
+        }
         // Older llama.cpp builds do not know --reasoning; each message carries enable_thinking for them anyway.
         if (family == Family.Crux) args.AddRange(new[] { "--reasoning", v.GetValueOrDefault("thinking") == "true" ? "on" : "off" });
         args.AddRange(new[] { "--host", v.GetValueOrDefault("apiLan") == "true" ? "0.0.0.0" : "127.0.0.1",
