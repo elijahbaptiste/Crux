@@ -1,0 +1,43 @@
+name: Hardware or speed report
+description: How CruxVK or CruxDesk runs on your graphics card
+title: "[Hardware] "
+body:
+  - type: input
+    id: hardware
+    attributes:
+      label: Graphics card and its memory
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Processor, RAM, operating system and driver
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: Engine version
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model and quantization
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Settings or exact command
+      description: In CruxDesk, "Show command" under Settings shows it. Remove API keys and private paths.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Results
+      description: Context and output lengths, speeds, how many runs, and for a failure the relevant log lines.
+    validations:
+      required: true

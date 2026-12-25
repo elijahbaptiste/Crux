@@ -1,0 +1,55 @@
+name: CruxDesk bug
+description: Something in the app does not work
+title: "[App] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        For a security problem, do not open an issue. Follow SECURITY.md instead.
+        Remove names, private paths, chat text and API keys before you post.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: CruxDesk version
+      description: Hover over "Check for updates" to see it.
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Graphics card, its memory and your RAM
+      placeholder: RX Vega 56, 8 GB, 16 GB RAM
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: Engine
+      placeholder: CruxVK, llama.cpp build number, Ollama or LM Studio
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model and quantization
+  - type: textarea
+    id: log
+    attributes:
+      label: Engine log
+      description: Press "Engine log" and paste the last lines. Check them for private details first.
+      render: text

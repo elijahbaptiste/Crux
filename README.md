@@ -19,6 +19,12 @@ A Vulkan build of llama.cpp aimed at older AMD cards, developed and measured on 
 
 - [Engine goals, test method and measured results](engine/README.md)
 
+## Take part
+
+- [Contributing](CONTRIBUTING.md)
+- [Report a security problem](SECURITY.md)
+- [Changelog](CHANGELOG.md)
+
 ## License
 
 CruxDesk and CruxVK's own code are under the [MIT + No Capture License (MITNC-1.1)](LICENSE). It gives MIT-style rights to everyone except Excluded Parties: AI companies (and those acting for them) whose conduct meets the license's tests, such as restricting research with their public models or offering frontier models only to selected partners. It names no company. The code is source-available, not open source. llama.cpp and other third-party parts keep their own licenses, listed in the [third-party notices](app/THIRD-PARTY-NOTICES.txt).
