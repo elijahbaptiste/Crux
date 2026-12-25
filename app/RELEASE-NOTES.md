@@ -26,4 +26,4 @@ MIT + No Capture License (MITNC-1.1). It gives MIT-style rights to everyone exce
 
 ## Install
 
-Download `CruxDesk.zip` below and follow [the setup guide](https://github.com/elijahbaptiste/cruxvk/blob/main/app/SETUP.md). .NET is included.
+Download `CruxDesk.zip` below and follow [the setup guide](https://github.com/elijahbaptiste/Crux/blob/main/app/SETUP.md). .NET is included.

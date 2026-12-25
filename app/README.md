@@ -56,9 +56,9 @@ Models can give wrong answers. Check anything important.
 
 ## Help and source
 
-Report problems at <https://github.com/elijahbaptiste/cruxvk/issues>. Include your graphics card, the model, and what the **Engine log** button shows. Remove anything private first.
+Report problems at <https://github.com/elijahbaptiste/Crux/issues>. Include your graphics card, the model, and what the **Engine log** button shows. Remove anything private first.
 
-To build from source or read how it works, see [DEVELOPING.md](DEVELOPING.md).
+To build from source or read how it works, see [DEVELOPING.md](DEVELOPING.md). Changes are listed in [the changelog](CHANGELOG.md). CruxDesk is part of [Crux](../README.md).
 
 ## License
 

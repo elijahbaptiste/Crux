@@ -332,8 +332,7 @@ static class SelfTest {
       $"{{\"tag_name\":\"{tag}\",\"draft\":{(draft ? "true" : "false")}"
       + $",\"prerelease\":false,\"html_url\":\"p\",\"assets\":[{{\"name\":\"CruxDesk.zip\",\"size\":5,\"browser_download_url\":\""
       + $"{url}\",\"digest\":{digest}}}]}}";
-    const string Good =
-      "https://github.com/elijahbaptiste/cruxvk/releases/download/x/CruxDesk.zip";
+    const string Good = "https://github.com/elijahbaptiste/Crux/releases/download/x/CruxDesk.zip";
     const string Sum = "\"sha256:ab\"";
     string list =
       "["

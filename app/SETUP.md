@@ -2,7 +2,7 @@
 
 ## 1. Download
 
-1. Open <https://github.com/elijahbaptiste/cruxvk/releases> and download `CruxDesk.zip` from the newest CruxDesk release. Do not download "Source code".
+1. Open <https://github.com/elijahbaptiste/Crux/releases> and download `CruxDesk.zip` from the newest CruxDesk release. Do not download "Source code".
 2. Right-click the zip, choose **Properties**, tick **Unblock** if you see it, and press **OK**.
 3. Right-click the zip and choose **Extract All**.
 

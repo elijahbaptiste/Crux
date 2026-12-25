@@ -1,5 +1,7 @@
 # CruxVK
 
+CruxVK is the engine part of [Crux](../README.md).
+
 Can a Radeon RX Vega 56, a 2017 card with 8 GB of HBM2, run a modern open-weight model at a speed you would actually use?
 
 CruxVK builds on llama.cpp and its Vulkan backend. The work covers GPU kernels, quantized inference, memory for the conversation so far (the KV cache), and how a model is split between graphics card and processor. **The engine's source code is not published yet**, so these results cannot be reproduced from this repository alone.
@@ -18,7 +20,7 @@ llama.cpp build 88405c1af (13171), Vulkan, eight CPU threads, five repeats of ea
 | 4 | repeat | 38.01 | 40.03 | 7.49 | 7.54 |
 | 8 | first | 36.26 | 37.92 | 7.78 | 7.97 |
 
-Prompt reading used 256 tokens and writing used 32. The first four-layer run ranged from 20.25 to 37.05 tokens per second for prompt reading and rose on each repeat, so treat single runs with care. The raw files are in [test_runs](../test_runs/).
+Prompt reading used 256 tokens and writing used 32. The first four-layer run ranged from 20.25 to 37.05 tokens per second for prompt reading and rose on each repeat, so treat single runs with care. The raw files are in [test_runs](test_runs/).
 
 ## Long documents, December 17
 

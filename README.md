@@ -1,8 +1,13 @@
 <img src="app/icon.svg" alt="" width="96">
 
-# CruxDesk
+# Crux
 
-A Windows app for running AI models on your own PC, and CruxVK, an engine built to make older AMD graphics cards useful for them.
+Crux is a project for running AI models on your own PC. It has two parts, each in its own folder with its own page:
+
+| Folder | What it is |
+|---|---|
+| [app](app/) | **CruxDesk**, a Windows app for chatting with models on your own PC |
+| [engine](engine/) | **CruxVK**, an engine built to make older AMD graphics cards useful for them |
 
 **This is early work.** CruxDesk has not yet been tested with a real model, and no release has been published.
 
@@ -11,6 +16,7 @@ A Windows app for running AI models on your own PC, and CruxVK, an engine built 
 Chat with a model, download models, tune how they run and watch your PC's memory while they do. It works with the CruxVK engine, another llama.cpp build, or a server you already run such as Ollama or LM Studio.
 
 - [About the app](app/README.md)
+- [Changelog](app/CHANGELOG.md)
 - [Setup guide](app/SETUP.md)
 - [Building from source](app/DEVELOPING.md)
 - [Release notes](app/RELEASE-NOTES.md)
@@ -36,7 +42,6 @@ A Vulkan build of llama.cpp aimed at older AMD cards, developed and measured on 
 
 - [Contributing](CONTRIBUTING.md)
 - [Report a security problem](SECURITY.md)
-- [Changelog](CHANGELOG.md)
 
 ## License
 

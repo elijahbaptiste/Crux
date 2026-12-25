@@ -31,7 +31,7 @@ public static class Updater {
     }
     if (-not $NoStart) { Start-Process "$To\CruxDesk.exe" -WorkingDirectory $To }
     """;
-  const string _repo = "elijahbaptiste/cruxvk";
+  const string _repo = "elijahbaptiste/Crux";
   const string _asset = "CruxDesk.zip";
   const string _prefix = "cruxdesk-v";
 
@@ -55,7 +55,10 @@ public static class Updater {
         string url = (string)file["browser_download_url"];
         string digest = (string)file["digest"];
         if (
-          !url.StartsWith($"https://github.com/{_repo}/releases/download/")
+          !url.StartsWith(
+            $"https://github.com/{_repo}/releases/download/",
+            StringComparison.OrdinalIgnoreCase
+          )
           || digest?.StartsWith("sha256:") != true
         ) {
           return null;
