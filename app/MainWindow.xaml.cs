@@ -597,6 +597,9 @@ public partial class MainWindow : Window {
 
   public void ScreenshotTo(string path) {
     ContentRendered += async (_, _) => {
+      _tick.Stop();
+      _stats["ram"].Text = "–";
+      _stats["vram"].Text = "–";
       string name = Path.GetFileName(path);
       bool models = name.StartsWith("models");
       if (name.Contains("light")) {
@@ -610,10 +613,7 @@ public partial class MainWindow : Window {
       if (name.StartsWith("drawer")) {
         root = await OpenDrawerGroup(NumberIn(name));
       }
-      _stats["ram"].Text = "–";
-      _stats["vram"].Text = "–";
-      root.UpdateLayout();
-      SavePicture(root, path);
+      await SaveSettledPicture(root, path);
       Close();
     };
   }
@@ -700,6 +700,22 @@ public partial class MainWindow : Window {
     SettingsTabs.SelectedItem = _tabItems[TabOf(Settings.Groups[int.Parse(number)])];
     await Task.Delay(800);
     return _tabPanels[TabOf(Settings.Groups[int.Parse(number)])];
+  }
+
+  async Task SaveSettledPicture(FrameworkElement root, string path) {
+    byte[] before = Array.Empty<byte>();
+    int unchanged = 0;
+    for (int attempt = 0; attempt < 20; attempt++) {
+      root.UpdateLayout();
+      SavePicture(root, path);
+      byte[] now = File.ReadAllBytes(path);
+      unchanged = now.SequenceEqual(before) ? unchanged + 1 : 0;
+      if (unchanged == 2) {
+        return;
+      }
+      before = now;
+      await Task.Delay(500);
+    }
   }
 
   static void SavePicture(FrameworkElement root, string path) {
