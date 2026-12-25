@@ -1,5 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Regression tests (logic) and system tests (real processes, sockets and files). Run on Windows: dotnet test tests\CruxDesk.Tests -c Release -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
@@ -15,7 +14,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\CruxDesk.csproj" />
-    <!-- built alongside, so the stand-in engine is there when the tests start -->
     <ProjectReference Include="..\FakeEngine\FakeEngine.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <None Include="Golden\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

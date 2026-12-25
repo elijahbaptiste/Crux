@@ -1,5 +1,3 @@
-# CruxDesk build and self-checks on a GitHub-hosted Windows machine (no graphics card, no model, no real engine).
-# Runs by hand (Actions tab > CruxDesk checks > Run workflow) or on a pull request that changes app/.
 name: CruxDesk checks
 
 on:
@@ -21,7 +19,7 @@ jobs:
         shell: pwsh
         working-directory: app
     env:
-      CRUXDESK_CI: '1'   # skips the checks that need a real graphics card
+      CRUXDESK_CI: '1'
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +33,6 @@ jobs:
       - name: Build the stand-in engine
         run: dotnet build tests\FakeEngine -c Release
 
-      # Same steps as the README. The exit code is the number of failed checks.
       - name: Self-test
         run: |
           $p = Start-Process .\bin\Release\net10.0-windows\CruxDesk.exe -Wait -PassThru -ArgumentList '--selftest','report.txt','README.md',"$PWD\tests\FakeEngine\bin\Release\net10.0"
@@ -52,6 +49,14 @@ jobs:
           if (-not (Test-Path ui.txt)) { throw 'The UI test wrote no report.' }
           if ((Select-String -Path ui.txt -Pattern '^FAIL' -Quiet) -or $p.ExitCode -ne 0) { throw "UI test failed (exit code $($p.ExitCode))." }
 
+      - name: Code style
+        if: success() || failure()
+        run: |
+          dotnet run --project tools\Style -c Release -- check .
+          $app = $LASTEXITCODE
+          dotnet run --project tools\Style -c Release -- check ..\.github
+          if ($app -ne 0 -or $LASTEXITCODE -ne 0) { throw 'Style check failed.' }
+
       - name: Keep the reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -62,7 +67,6 @@ jobs:
             app/ui.txt
           if-no-files-found: ignore
 
-  # Regression tests (the app's logic) and system tests (real processes, sockets and files, and every screen drawn once).
   tests:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -92,7 +96,6 @@ jobs:
             app/screenshots
           if-no-files-found: ignore
 
-  # User tests: start the real app and click and type in its window.
   user-tests:
     runs-on: windows-latest
     timeout-minutes: 30

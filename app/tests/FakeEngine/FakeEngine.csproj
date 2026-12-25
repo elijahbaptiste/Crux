@@ -1,4 +1,3 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Stand-in for llama-server.exe used by the self-test. Loads nothing. -->
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><AssemblyName>llama-server</AssemblyName><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
 </Project>

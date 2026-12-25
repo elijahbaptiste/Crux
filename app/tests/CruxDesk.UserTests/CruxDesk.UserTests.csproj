@@ -1,6 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- User tests: they start the real CruxDesk.exe and click and type in its window. They need a Windows desktop session.
-       Run: dotnet test tests\CruxDesk.UserTests -c Release   (close CruxDesk first, and leave the mouse and keyboard alone) -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>disable</Nullable>
@@ -15,6 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\CruxDesk.Tests\FakeServer.cs" Link="FakeServer.cs" />
+    <Compile Include="..\CruxDesk.Tests\Ports.cs" Link="Ports.cs" />
     <ProjectReference Include="..\..\CruxDesk.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <ProjectReference Include="..\FakeEngine\FakeEngine.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>

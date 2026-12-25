@@ -119,6 +119,17 @@ Remove-Item Env:CRUXDESK_DATA
 
 To check that the engine closes with the app, run the exe with `--selftest-orphan <FakeEngine folder>` and confirm no `llama-server` process is left.
 
+## Code style
+
+The C# code follows the [Google C# style guide](https://google.github.io/styleguide/csharp-style.html): 2-space indents, 100 columns, braces everywhere, `_camelCase` for non-public fields and properties. The code, scripts and project files carry no comments.
+
+| What | Run it |
+|---|---|
+| Check | `dotnet run --project tools\Style -- check .` |
+| Reformat | `dotnet run --project tools\Style -- fix .` |
+
+GitHub runs the check on every push. `fix` handles layout, braces and C# comments. Names, long lines and comments in other files it only reports.
+
 ## Tests
 
 GitHub runs all of these on Windows for every push to `cruxdesk-release` and every pull request that changes `app/` (workflow `CruxDesk checks`). Any failure fails the run. None of them needs a graphics card, a model or a real engine: `tests\FakeEngine` and imitation servers stand in.

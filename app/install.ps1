@@ -1,5 +1,3 @@
-# Copies this folder to your user programs folder and adds a Start menu shortcut. No admin rights needed.
-# Run it from the unzipped CruxDesk folder. To remove: delete that folder and the shortcut.
 param([string]$To = "$env:LOCALAPPDATA\Programs\CruxDesk",
       [string]$StartMenu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs")
 $ErrorActionPreference = 'Stop'
