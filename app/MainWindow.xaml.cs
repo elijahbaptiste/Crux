@@ -90,7 +90,7 @@ public partial class MainWindow : Window
 
         OpenModels.Click += (_, _) => new ModelWindow(values["model"],
             prefs.ModelFolders ?? new[] { Path.GetDirectoryName(values["model"]) }.Where(d => !string.IsNullOrEmpty(d)).ToList(),
-            prefs.DownloadFolder ?? (Directory.Exists(@"E:\") ? @"E:\models" : Path.Combine(App.Data, "models")),
+            prefs.DownloadFolder ?? Path.Combine(App.Data, "models"),
             path => { values["model"] = path; FillSettings(); SavePrefs(); UpdateStatus(); },
             path => { values["mmproj"] = path; FillSettings(); SavePrefs(); UpdateStatus(); },
             (scan, into) => { prefs.ModelFolders = scan; prefs.DownloadFolder = into; SavePrefs(); }) { Owner = this }.Show();
@@ -334,7 +334,7 @@ public partial class MainWindow : Window
         if (chat.Messages.Count == 0)
         {
             Messages.Children.Add(Text("New chat", "T1", 30));
-            Messages.Children.Add(Text("Runs on this computer. Your chats are not sent anywhere. Press Load model, then type below.", "T2"));
+            Messages.Children.Add(Text("Runs on this computer. Your chats are not sent anywhere. " + (values["model"].Trim() == "" && Engines.Of(values) != Family.External ? "First click Models in the sidebar to pick or download a model, then press Load model." : "Press Load model, then type below."), "T2"));
         }
         foreach (var m in chat.Messages)
         {
@@ -482,7 +482,7 @@ public partial class MainWindow : Window
             var problems = await engine.Start(EngineDir, plan.Active ? new(plan.Values) : new(values), SlotDir, loading.Token);
             if (problems.Any(x => x.StartsWith("No llama-server.exe")) && !loading.IsCancellationRequested
                 && MessageBox.Show(this, "No engine was found in " + EngineDir + ".\n\nLook for engines on this PC?", "CruxDesk", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
-            { Dispatcher.BeginInvoke(OpenEngineFinder); return false; }
+            { _ = Dispatcher.BeginInvoke(OpenEngineFinder); return false; }
             bool loaded = problems.Count == 0;
             if (!loaded && plan.Active && !loading.IsCancellationRequested) problems.Add("Hot switch is on. If the Preload profile does not fit in graphics memory, lower its batch size or turn hot switch off.");
             if (!loaded && !loading.IsCancellationRequested) Warn(string.Join("\n", problems));

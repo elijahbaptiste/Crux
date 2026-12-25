@@ -62,7 +62,7 @@
                         <TextBox x:Name="Input" AcceptsReturn="False" TextWrapping="Wrap" MaxHeight="200" VerticalScrollBarVisibility="Auto" BorderThickness="0" Background="Transparent" AllowDrop="True" Margin="0,0,8,0"/>
                     </DockPanel>
                 </Border>
-                <TextBlock Text="Enter to send, Shift+Enter for a new line. Drop text files anywhere in the window" HorizontalAlignment="Center" FontSize="12" Margin="0,8,0,0" Foreground="{DynamicResource T3}"/>
+                <TextBlock Text="Enter to send, Shift+Enter for a new line. Drop files (text, PDF, Office, images) anywhere in the window" HorizontalAlignment="Center" FontSize="12" Margin="0,8,0,0" Foreground="{DynamicResource T3}"/>
             </StackPanel>
 
             <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto">

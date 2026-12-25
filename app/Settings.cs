@@ -22,7 +22,7 @@ public static class Settings
     public static readonly Setting[] All =
     {
         // ---- Model and memory
-        new("engineKind", "Model and memory", "Engine", Kind.Choice, "cruxvk", "CruxVK is the build that comes with the app and offers every setting. A llama.cpp build you downloaded (CUDA, HIP, Vulkan, CPU, or a fork such as ik_llama.cpp) is started by the app too, with the options it understands. A server that is already running, such as Ollama or LM Studio, is only chatted with: the app cannot load models into it or watch its memory.", Choices: Engines.All.Select(e => e.Id).ToArray()),
+        new("engineKind", "Model and memory", "Engine", Kind.Choice, "cruxvk", "CruxVK is the engine this app is made for and offers every setting. It is included in the release download; if you built the app from source, put its llama-server.exe in the engine folder first. A llama.cpp build you downloaded (CUDA, HIP, Vulkan, CPU, or a fork such as ik_llama.cpp) is started by the app too, with the options it understands. A server that is already running, such as Ollama or LM Studio, is only chatted with: the app cannot load models into it or watch its memory.", Choices: Engines.All.Select(e => e.Id).ToArray()),
         new("serverUrl", "Model and memory", "Server address", Kind.Text, "http://127.0.0.1:11434", "Where the running server listens. Ollama: http://127.0.0.1:11434. LM Studio: http://127.0.0.1:1234. KoboldCpp: http://127.0.0.1:5001."),
         new("remoteModel", "Model and memory", "Model name on the server", Kind.Text, "", "The name the server knows the model by, for example qwen3:8b in Ollama. Load it in the server first. Empty uses whatever the server has loaded."),
         // ---- Hot switch: read the prompt with one profile, write the reply with another (CruxVK only)
@@ -166,7 +166,7 @@ public static class Settings
         // ---- Documents, images, tools
         new("searchFolder", "Documents, images and tools", "Folder to search with each question", Kind.Folder, "", "The best matching passages are attached to your message. Keyword matching, not meaning. Empty is off."),
         new("searchTop", "Documents, images and tools", "Passages to attach", Kind.Int, "5", "About 400 tokens each."),
-        new("mmproj", "Documents, images and tools", "Image support file (mmproj GGUF)", Kind.File, "", "Lets a vision model read PNG and JPG files. It needs extra memory and is untested on this PC.", Untested, "--mmproj"),
+        new("mmproj", "Documents, images and tools", "Image support file (mmproj GGUF)", Kind.File, "", "Lets a vision model read PNG and JPG files. It needs extra memory and has not been tested much.", Untested, "--mmproj"),
         new("tools", "Documents, images and tools", "Let the model use tools", Kind.Bool, "false", "It can list, read and search files in the folder below. Writing a file or running a command always asks first."),
         new("toolsFolder", "Documents, images and tools", "Folder the tools may use", Kind.Folder, "", "One folder, not a whole drive."),
 
@@ -176,7 +176,7 @@ public static class Settings
         new("killRun", "Safety", "Stop the engine below this free RAM after loading (GiB)", Kind.Number, "2", "Cannot go below 2."),
         new("maxVramIdle", "Safety", "GPU memory allowed in use before loading (GiB)", Kind.Number, "", "Other programs holding GPU memory can push the model into system RAM. Empty uses a fifth of your card, at least 1."),
         new("maxVram", "Safety", "Stop the engine above this GPU memory (GiB)", Kind.Number, "", "Empty uses 95% of your card's memory."),
-        new("allowBigCtx", "Safety", "Allow context above 96K", Kind.Bool, "false", "96K is the test-runner cap."),
+        new("allowBigCtx", "Safety", "Allow context above 96K", Kind.Bool, "false", "Contexts above 96K are blocked by default because they need a lot of memory and can freeze the PC. Turn this on only if you have the memory for it."),
 
         // ---- Server and extras
         new("port", "Server and extras", "Port", Kind.Int, "8177", "Local only. Kept apart from your other servers and test scripts."),

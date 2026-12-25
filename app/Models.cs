@@ -109,6 +109,7 @@ public class ModelWindow : Window
     readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 8, 16, 12) };
     readonly Action<string> use, useImages;
     CancellationTokenSource download;
+    readonly TabControl tabs;
 
     public ModelWindow(string current, List<string> scan, string downloadFolder, Action<string> use, Action<string> useImages, Action<List<string>, string> saveFolders)
     {
@@ -146,7 +147,7 @@ public class ModelWindow : Window
         split.Children.Add(new ScrollViewer { Content = repos }); split.Children.Add(right);
         get.Children.Add(split);
 
-        var tabs = new TabControl();
+        tabs = new TabControl();
         tabs.Items.Add(new TabItem { Header = "On this PC", Content = mine });
         tabs.Items.Add(new TabItem { Header = "Download", Content = get });
         var root = new DockPanel();
@@ -154,7 +155,7 @@ public class ModelWindow : Window
         DockPanel.SetDock(status, Dock.Bottom); root.Children.Add(status);
         root.Children.Add(tabs);
         Content = root;
-        Loaded += async (_, _) => await ShowLocal(Scan(), current);
+        Loaded += async (_, _) => { await ShowLocal(Scan(), current); if (local.Children.Count == 0) tabs.SelectedIndex = 1; }; // nothing yet: start on Download
         Closing += (_, _) => { Save(); download?.Cancel(); }; // a partial file stays and resumes next time
     }
 
@@ -181,8 +182,9 @@ public class ModelWindow : Window
         b.Click += (_, _) => click(b);
         DockPanel.SetDock(b, Dock.Right); row.Children.Add(b);
         var text = new StackPanel();
-        text.Children.Add(Line(name));
-        text.Children.Add(Line($"{m.Size / 1e9:0.0} GB · {Models.Fit(m.Size, ram)}" + (m.Files.Count > 1 ? $" · {m.Files.Count} parts" : ""), "T3", 12));
+        text.Children.Add(Line(Path.GetFileName(name.Replace('/', '\\')) is { Length: > 0 } shown ? shown : name));
+        if (name.Contains('\\') || name.Contains('/')) text.Children.Add(Line(name, "T3", 11));
+        text.Children.Add(Line($"{m.Size / 1e9:0.0} GB · {Models.Fit(m.Size, ram, Specs.VramGiB > 0 ? Specs.VramGiB : 8)}" + (m.Files.Count > 1 ? $" · {m.Files.Count} parts" : ""), "T3", 12));
         row.Children.Add(text);
         return row;
     }
@@ -202,7 +204,7 @@ public class ModelWindow : Window
                 Close();
             }));
         }
-        status.Text = found.Count == 0 ? "No GGUF files found in those folders." : "Sizes are a rough guide. The expert settings in the built-in profiles were tuned for one model: others may need different ones.";
+        status.Text = found.Count == 0 ? "No models found in those folders yet. Search Hugging Face here to download one, or add the folder that holds your .gguf files on the first tab." : "Sizes are a rough guide. The expert settings in the built-in profiles were tuned for one model: others may need different ones.";
     }
 
     async Task ShowSearch()

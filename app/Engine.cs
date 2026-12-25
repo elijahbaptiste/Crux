@@ -223,7 +223,8 @@ public sealed class Engine
         var exe = Path.Combine(engineDir, "llama-server.exe");
         var bad = Settings.Validate(v);
         if (!File.Exists(exe)) bad.Add($"No llama-server.exe in {engineDir}. Choose the folder of your llama.cpp build under Settings > Engine folder.");
-        if (!File.Exists(v.GetValueOrDefault("model"))) bad.Add("The model file was not found. Pick it in Settings.");
+        if (v.GetValueOrDefault("model", "").Trim() == "") bad.Add("No model chosen yet. Click Models in the sidebar to pick one you have or download one.");
+        else if (!File.Exists(v.GetValueOrDefault("model"))) bad.Add($"The model file was not found: {v.GetValueOrDefault("model")}. Click Models in the sidebar to pick it again.");
         if (bad.Count > 0) return bad;
         port = int.Parse(v.GetValueOrDefault("port", "8177"));
         baseUrl = $"http://127.0.0.1:{port}";
