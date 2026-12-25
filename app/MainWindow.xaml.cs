@@ -58,7 +58,7 @@ public partial class MainWindow : Window
     readonly Meter meter = new();
     readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     double readSeconds, writeSpeed;
-    DashboardWindow dashboard;
+    DashboardWindow dashboard; ApiWindow apiWindow;
     CancellationTokenSource busy, loading;
     string slotOwner; // chat whose state is in the engine's slot
     bool filling;     // true while the code itself sets controls
@@ -110,9 +110,22 @@ public partial class MainWindow : Window
         };
         OpenApi.Click += (_, _) =>
         {
+            if (apiWindow is { IsLoaded: true }) apiWindow.Close(); // one window: reopen with fresh values
+            if (Engines.Of(values) == Family.External)
+            {
+                apiWindow = new ApiWindow("You chose a server that is already running, so CruxDesk provides no API of its own. Other programs should talk to that server directly. To let them use a model through CruxDesk, change Engine under Settings > Model and memory to CruxVK or llama.cpp.",
+                    ("Server address", Engines.ServerUrl(values), true)) { Owner = this };
+                apiWindow.Show(); return;
+            }
             var url = $"http://127.0.0.1:{values["port"]}/v1";
             var key = values["apiKey"].Trim() == "" ? "" : " -H \"Authorization: Bearer YOUR_KEY\"";
-            ShowText("OpenAI-compatible API", $"Base URL:  {url}\nAPI key:   {(key == "" ? "none set (Settings > Server and extras)" : "the one in Settings")}\nRunning:   {(engine.Status == Engine.State.Ready ? "yes" : "no, load the model first")}\n\nPoint any tool that speaks the OpenAI API at the base URL. Test it with:\n\ncurl.exe {url}/models{key}\n\nThe engine serves one request at a time, so a tool and the chat here wait for each other.");
+            apiWindow = new ApiWindow("Point any program that speaks the OpenAI API at the base URL. The engine serves one request at a time, so a program and the chat here wait for each other. " +
+                (On("apiLan") ? "Other devices on your network can also reach it at this PC's address on the same port, using the API key." : "Only programs on this PC can reach it. To allow other devices, turn on \"Allow other devices on your network\" in Settings."),
+                ("Base URL", url, true),
+                ("API key", key == "" ? "None set. Add one under Settings > Server and extras." : "The one set in Settings (the test command below shows YOUR_KEY in its place).", false),
+                ("Model running", engine.Status == Engine.State.Ready ? "Yes" : "No: press Load model first.", false),
+                ("Test command (in PowerShell)", $"curl.exe {url}/models{key}", true)) { Owner = this };
+            apiWindow.Show();
         };
         UpdateAtStart.IsChecked = !prefs.SkipUpdateCheck;
         UpdateAtStart.Click += (_, _) => { prefs.SkipUpdateCheck = UpdateAtStart.IsChecked != true; SavePrefs(); };

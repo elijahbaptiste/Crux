@@ -74,7 +74,7 @@ public class DashboardWindow : Window
         var vram = Chart("Graphics memory", "GB", "T2", 56); var ram = Chart("Free memory", "GB", "T2", 56);
         var pair = new Grid { Margin = new Thickness(0, 12, 0, 24), ColumnDefinitions = { new(), new() { Width = new GridLength(12) }, new() } };
         Grid.SetColumn(ram.Card, 2); pair.Children.Add(vram.Card); pair.Children.Add(ram.Card);
-        var table = new TextBox { IsReadOnly = true, Height = 144, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = mono, FontSize = 12 };
+        var table = new TextBox { IsReadOnly = true, Height = 144, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = mono, FontSize = 12, ToolTip = "A pause is a gap of more than half a second while the model was writing. Long or frequent pauses mean memory is running short or another program is using the graphics card." };
         var page = new StackPanel { Margin = new Thickness(24), Children = { speed.Card, pair, Label("Replies", "T2", 12), table } };
         var scroll = new ScrollViewer { Content = page };
         var root = new Grid { Children = { scroll } };
@@ -102,8 +102,8 @@ public class DashboardWindow : Window
             Draw(speed, s => s.TokensPerSecond);
             Draw(vram, s => s.Vram);
             Draw(ram, s => s.FreeRam);
-            var text = meter.Replies.Count == 0 ? "Timing for each reply appears here" : "Time      Reading  Writing     Stalls (over 0.5 s)  Total\n" + string.Join("\n", meter.Replies.AsEnumerable().Reverse().Select(r =>
-                $"{r.At:HH:mm:ss}  {r.ReadSeconds,6:0.0}s  {r.WriteTokensPerSecond,6:0.0} t/s  {r.Stalls,3}, longest {r.LongestStall:0.0}s  {r.Seconds,6:0.0}s"));
+            var text = meter.Replies.Count == 0 ? "Timing for each reply appears here" : "Time      Reading  Writing     Pauses (over 0.5 s)  Total\n" + string.Join("\n", meter.Replies.AsEnumerable().Reverse().Select(r =>
+                $"{r.At:HH:mm:ss}  {r.ReadSeconds,6:0.0}s  {r.WriteTokensPerSecond,6:0.0} tok/s  {r.Stalls,3}, longest {r.LongestStall:0.0}s  {r.Seconds,6:0.0}s"));
             if (table.Text != text) table.Text = text;
         }
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
