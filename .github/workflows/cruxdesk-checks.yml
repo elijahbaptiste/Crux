@@ -110,7 +110,7 @@ jobs:
       - name: Coverage minimum
         if: success() || failure()
         env:
-          MINIMUM_LINES: '0'
+          MINIMUM_LINES: '32'
         run: |
           $report = Get-ChildItem results -Recurse -Filter coverage.cobertura.xml | Select-Object -First 1
           if (-not $report) { throw 'No coverage report was written.' }
