@@ -13,6 +13,17 @@ Chat with a model, download models, tune how they run and watch your PC's memory
 - [Building from source](app/DEVELOPING.md)
 - [Release notes](app/RELEASE-NOTES.md)
 
+## Download and open
+
+Downloads will be on the [releases page](../../releases). No release has been published yet.
+
+CruxDesk is not code-signed, so Windows may warn you the first time you open it. If you downloaded it from this repository's releases page:
+
+1. In the "Windows protected your PC" box, choose **More info**.
+2. Check that the name is `CruxDesk.exe`, then choose **Run anyway**.
+
+If Windows says **Smart App Control** blocked it, there is no **Run anyway** button. [The setup guide](app/SETUP.md#why-windows-may-warn-you) explains that case and how to check your download first.
+
 ## CruxVK, the engine
 
 A Vulkan build of llama.cpp aimed at older AMD cards, developed and measured on a Radeon RX Vega 56 with 8 GB. Its source code is not published yet.
