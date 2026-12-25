@@ -4,3 +4,6 @@ data/
 engine/
 dist/
 engine-timeline/
+screenshots/
+user-test-failures/
+results/

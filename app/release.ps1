@@ -1,5 +1,3 @@
-# Builds CruxDesk.zip for a new version and opens GitHub's "new release" page. Nothing is published until you press Publish there.
-#   .\release.ps1 0.2.0
 param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version, [switch]$NoBrowser, [string]$Out = "$PSScriptRoot\dist\$Version")
 $ErrorActionPreference = 'Stop'
 & "$PSScriptRoot\publish.ps1" -Out $Out -Version $Version
