@@ -927,6 +927,7 @@ public partial class MainWindow : Window
 
     void FillSettings()
     {
+        values["vramManual"] = prefs.VramGiB > 0 ? prefs.VramGiB.ToString(System.Globalization.CultureInfo.InvariantCulture) : ""; // a fact about this PC, not part of a profile
         filling = true;
         foreach (var r in rows) r.Fill();
         filling = false;
@@ -959,6 +960,11 @@ public partial class MainWindow : Window
     {
         if (filling) return;
         var before = values[key];
+        if (key == "vramManual")
+        {
+            prefs.VramGiB = double.TryParse(value.Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gb) && gb >= 0.5 && gb <= 512 ? gb : 0;
+            Specs.Manual = prefs.VramGiB;
+        }
         values[key] = value;
         if (key == "engineKind") ApplyEngine();
         if (key is "engineKind" or "model" && before != value) SwitchNotice();
@@ -1085,7 +1091,7 @@ public partial class MainWindow : Window
             prefs.VramGiB = gb; Specs.Manual = gb; window.DialogResult = true;
         };
         window.ShowDialog();
-        prefs.VramAsked = true; SavePrefs();
+        prefs.VramAsked = true; SavePrefs(); FillSettings();
     }
 
     void Warn(string message) { WarningText.Text = message; Warning.Visibility = Visibility.Visible; }

@@ -177,6 +177,7 @@ public static class Settings
         new("killRun", "Safety", "Stop the engine below this free RAM after loading (GiB)", Kind.Number, "2", "Cannot go below 2."),
         new("maxVramIdle", "Safety", "GPU memory allowed in use before loading (GiB)", Kind.Number, "", "Other programs holding GPU memory can push the model into system RAM. Empty uses a fifth of your card, at least 1."),
         new("maxVram", "Safety", "Stop the engine above this GPU memory (GiB)", Kind.Number, "", "Empty uses 95% of your card's memory."),
+        new("vramManual", "Safety", "Graphics memory of your card (GB)", Kind.Number, "", "Only needed when Windows cannot report it, or reports it wrongly. The memory limits and the \"fits on the graphics card\" hints use this. Empty uses what Windows reports. Applies to every profile."),
         new("allowBigCtx", "Safety", "Allow context above 96K", Kind.Bool, "false", "Contexts above 96K are blocked by default because they need a lot of memory and can freeze the PC. Turn this on only if you have the memory for it."),
 
         // ---- Server and extras
@@ -263,7 +264,7 @@ public static class Settings
         "Speculative decoding", "Hot switch", "Prompts and snapshots", "Documents, images and tools", "Server and extras", "Safety", "Vulkan and kernels", "Workgroup overrides" };
     public static readonly HashSet<string> Typical = new(("autoLoad hsOn hsPreload hsDecode engineKind serverUrl remoteModel model engineDir ngl ncmoe ctk ctv ctx threads powerMode temperature topP topK minP repeatPenalty seed maxTokens thinking system stop " +
         "moeCache cacheStats specType draftModel draftMax summarize compress chatSnapshot searchFolder mmproj tools toolsFolder port apiKey apiLan unloadMinutes " +
-        "minFreeStart maxVram allowBigCtx").Split(' '));
+        "minFreeStart maxVram vramManual allowBigCtx").Split(' '));
 
     // The settings that travel with each message instead of the engine's command line.
     public static void Request(Dictionary<string, string> v, JsonObject body)
