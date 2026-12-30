@@ -1,10 +1,36 @@
-# CruxVK
+<div align="center">
 
-CruxVK is the engine part of [Crux](../README.md).
+<img src="../app/icon.svg" alt="" width="96">
+
+<h1>CruxVK</h1>
+
+<p><strong>A modern model on a 2017 graphics card.</strong></p>
+
+<p>
+  <a href="#results-at-a-glance">Results</a> ·
+  <a href="#test-system">Test system</a> ·
+  <a href="#how-we-plan-to-benchmark">Method</a> ·
+  <a href="#sharing-results">Share yours</a> ·
+  <a href="../README.md">Crux home</a>
+</p>
+
+</div>
 
 Can a Radeon RX Vega 56, a 2017 card with 8 GB of HBM2, run a modern open-weight model at a speed you would actually use?
 
-CruxVK builds on llama.cpp and its Vulkan backend. The work covers GPU kernels, quantized inference, memory for the conversation so far (the KV cache), and how a model is split between graphics card and processor. **The engine's source code is not published yet**, so these results cannot be reproduced from this repository alone.
+CruxVK builds on llama.cpp and its Vulkan backend. The work covers GPU kernels, quantized inference, memory for the conversation so far (the KV cache), and how a model is split between graphics card and processor.
+
+> [!NOTE]
+> The engine's source code is not published yet, so these results cannot be reproduced from this repository alone.
+
+## Results at a glance
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/reading-time-dark.svg">
+  <img alt="Time to read a long prompt: 32K tokens fell from 1,052 to 218 seconds, and a 130,752-token document from 1,424 to 453 seconds" src="images/reading-time-light.svg" width="760">
+</picture>
+
+Shorter is better. These are single runs, and several settings and builds changed between the bars. The tables below give the settings and limits.
 
 ## Test system
 
@@ -59,24 +85,30 @@ Saving a read document and restoring it after a restart took 81.5 s from start t
 
 This is the plan. The results above do not yet follow all of it.
 
-- **Fixed workloads.** The nine published LocalScore shapes:
-
-  | ID | Prompt tokens | Output tokens | Shape |
-  |---|---|---|---|
-  | W01 | 1,024 | 16 | Short extraction or classification |
-  | W02 | 4,096 | 256 | Longer document Q&A |
-  | W03 | 2,048 | 256 | Article summary |
-  | W04 | 2,048 | 768 | Detailed reply |
-  | W05 | 1,024 | 1,024 | Coding or extended Q&A |
-  | W06 | 1,280 | 3,072 | Long-form response |
-  | W07 | 384 | 1,152 | Prompt expansion |
-  | W08 | 64 | 1,024 | Short prompt, long output |
-  | W09 | 16 | 1,536 | Generation from a minimal prompt |
-
+- **Fixed workloads.** The nine published LocalScore shapes, listed below.
 - **Repeats.** Three cold starts and five timed warm runs, reporting the median, range and how many runs were valid.
 - **What gets measured.** Prompt reading and writing speed, time to first answer, total time, peak graphics and system memory, and any crashes or timeouts.
 - **Answer checks.** Known facts placed at the start, middle and end of long prompts, tests for code, and a 15-minute sustained run.
 - **Fair comparisons.** Same card, model, prompts and limits, changing one setting at a time.
+
+<details>
+<summary>The nine workload shapes</summary>
+
+<br>
+
+| ID | Prompt tokens | Output tokens | Shape |
+|---|---|---|---|
+| W01 | 1,024 | 16 | Short extraction or classification |
+| W02 | 4,096 | 256 | Longer document Q&A |
+| W03 | 2,048 | 256 | Article summary |
+| W04 | 2,048 | 768 | Detailed reply |
+| W05 | 1,024 | 1,024 | Coding or extended Q&A |
+| W06 | 1,280 | 3,072 | Long-form response |
+| W07 | 384 | 1,152 | Prompt expansion |
+| W08 | 64 | 1,024 | Short prompt, long output |
+| W09 | 16 | 1,536 | Generation from a minimal prompt |
+
+</details>
 
 ## Sharing results
 

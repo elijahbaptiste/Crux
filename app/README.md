@@ -1,34 +1,70 @@
+<div align="center">
+
 <img src="icon.svg" alt="" width="96">
 
-# CruxDesk
+<h1>CruxDesk</h1>
 
-CruxDesk is a Windows app for chatting with AI models that run on your own PC. You download a model once, and your chats are processed on your computer instead of by an online service.
+<p><strong>Chat with AI models that run on your own Windows PC.</strong></p>
 
-It comes with CruxVK, an engine built on llama.cpp and aimed at older AMD graphics cards such as the RX Vega 56. You can also point it at another llama.cpp build, or at Ollama, LM Studio or KoboldCpp if you already use one.
+<p>
+  <a href="#what-you-can-do">Features</a> ·
+  <a href="#what-you-need">Requirements</a> ·
+  <a href="SETUP.md">Setup guide</a> ·
+  <a href="#privacy">Privacy</a> ·
+  <a href="#safety">Safety</a> ·
+  <a href="../README.md">Crux home</a>
+</p>
 
-**This is an early release.** CruxDesk has not yet been tested with a real model. Expect problems, and please report them.
+<img src="images/chat.png" alt="The CruxDesk window with a new, empty chat" width="820">
+
+</div>
+
+You download a model once, and your chats are processed on your computer instead of by an online service. CruxDesk comes with CruxVK, an engine built on llama.cpp for older AMD graphics cards. You can also use another llama.cpp build, Ollama, LM Studio or KoboldCpp.
+
+> [!IMPORTANT]
+> This is an early version. CruxDesk has not yet been tested with a real model. Expect problems, and please report them.
 
 ## What you can do
 
-- Chat, edit your messages and try another answer.
-- Attach text files, PDFs, Office documents and images (images need a model that can see them).
-- Search for models on Hugging Face and download them inside the app.
-- Ask **Will it run?** before you load or download a model. The answer follows your settings and the memory that is free now, and suggests changes when the model does not fit. It is an estimate, and every number says where it came from.
-- Let the app warn you, or stop the model, before your PC runs out of memory.
+### Chat
+
+- Edit your messages, try another answer and keep the branches.
+- Attach text files, PDFs, Office documents and images. Images need a model that can see them.
+
+### Pick the right model
+
+- Search Hugging Face and download inside the app.
+- Ask **Will it run?** before you load or download. The answer follows your settings and the memory that is free now, and suggests changes when a model does not fit. It is an estimate, and every number says where it came from.
+
+### Stay in control of your PC
+
+- Get a warning, or have the model stopped, before your PC runs out of memory.
+- See speed, memory use and pauses for each reply.
+
+### Tune and share
+
 - Save settings as profiles and share them.
+- Let the auto-tuner try settings one at a time.
 - Find settings other people measured on the same graphics card, and share your own.
 - Make a benchmark card with your hardware, speeds and answer check.
+
+### Connect other programs
+
 - Let other programs on your PC use your model through an OpenAI-style address.
 
 ## What you need
 
-- Windows 10 or 11, 64-bit.
-- A graphics card with a current driver. The included engine uses Vulkan and has only been measured on an RX Vega 56 with 8 GB.
-- Free disk space for models. A single model is often several gigabytes and can be more than 20 GB.
+| | |
+|---|---|
+| **Windows** | 10 or 11, 64-bit |
+| **Graphics card** | One with a current driver. The included engine uses Vulkan and has only been measured on an RX Vega 56 with 8 GB |
+| **Disk space** | A single model is often several gigabytes and can be more than 20 GB |
 
 ## Get started
 
-Follow the [setup guide](SETUP.md).
+1. **Install** CruxDesk with the [setup guide](SETUP.md).
+2. Press **Models** and pick one marked **Fits on the graphics card**.
+3. Press **Load model**, then type your first message.
 
 ## If Windows warns you
 

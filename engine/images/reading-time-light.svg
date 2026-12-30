@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="188" viewBox="0 0 760 188" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" font-size="14" role="img" aria-label="Time to read a long prompt, before and after changes">
+<text x="0" y="26" fill="#1f2328" font-weight="600">32K-token prompt</text>
+<text x="178" y="53" text-anchor="end" fill="#59636e">First setup</text>
+<path d="M190,38 h350.5 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-350.5 z" fill="#8c959f"/>
+<text x="552.5" y="53" fill="#1f2328">1,052 s</text>
+<text x="178" y="83" text-anchor="end" fill="#59636e">Combined changes</text>
+<path d="M190,68 h69.3 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-69.3 z" fill="#a8660a"/>
+<text x="271.3" y="83" fill="#1f2328">218 s</text>
+<text x="0" y="116" fill="#1f2328" font-weight="600">130,752-token document</text>
+<text x="178" y="143" text-anchor="end" fill="#59636e">December 17 run</text>
+<path d="M190,128 h476.0 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-476.0 z" fill="#8c959f"/>
+<text x="678.0" y="143" fill="#1f2328">1,424 s</text>
+<text x="178" y="173" text-anchor="end" fill="#59636e">December 18 run</text>
+<path d="M190,158 h148.7 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-148.7 z" fill="#a8660a"/>
+<text x="350.7" y="173" fill="#1f2328">453 s</text>
+<line x1="190" y1="34" x2="190" y2="184" stroke="#d1d9e0"/>
+</svg>
