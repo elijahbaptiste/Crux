@@ -56,7 +56,7 @@
 
 ## CruxDesk
 
-| | |
+| Feature | What you get |
 |---|---|
 | **Chat** | Markdown replies, editing, branching, and text, PDF, Office and image attachments |
 | **Models** | Search Hugging Face, download with checksum checks, or use the files you already have |

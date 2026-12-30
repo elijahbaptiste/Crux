@@ -12,10 +12,10 @@
   <a href="SETUP.md">Setup guide</a> ·
   <a href="#privacy">Privacy</a> ·
   <a href="#safety">Safety</a> ·
-  <a href="../README.md">Crux home</a>
+  <a href="https://github.com/elijahbaptiste/Crux#readme">Crux home</a>
 </p>
 
-<img src="images/chat.png" alt="The CruxDesk window with a new, empty chat" width="820">
+<img src="https://raw.githubusercontent.com/elijahbaptiste/Crux/main/app/images/chat.png" alt="The CruxDesk window with a new, empty chat" width="820">
 
 </div>
 
@@ -54,7 +54,7 @@ You download a model once, and your chats are processed on your computer instead
 
 ## What you need
 
-| | |
+| You need | Details |
 |---|---|
 | **Windows** | 10 or 11, 64-bit |
 | **Graphics card** | One with a current driver. The included engine uses Vulkan and has only been measured on an RX Vega 56 with 8 GB |
